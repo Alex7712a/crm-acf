@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
 import TableroKanban from './TableroKanban';
 import AgendaRecordatorios from './AgendaRecordatorios';
@@ -25,14 +25,53 @@ type Vista = 'kanban' | 'agenda' | 'indicadores' | 'excel';
 function Dashboard({ session, userRole }: DashboardProps) {
   const [vistaActiva, setVistaActiva] = useState<Vista>('kanban');
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
+  const [nombreUsuario, setNombreUsuario] = useState<string>('');
 
-  // Estados para la ventana de Ajustes del Sistema
   const [isAjustesOpen, setIsAjustesOpen] = useState(false);
   const [usuarios, setUsuarios] = useState<PerfilUsuario[]>([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
   const [errorAjustes, setErrorAjustes] = useState<string | null>(null);
   const [codigoCopiado, setCodigoCopiado] = useState<string | null>(null);
+
+  useEffect(() => {
+    let activo = true;
+
+    const cargarNombrePerfil = async () => {
+      const meta = session?.user?.user_metadata || {};
+      const nombreDesdeMeta =
+        meta.nombre_completo || meta.nombre || meta.full_name || meta.name || '';
+
+      if (nombreDesdeMeta && activo) {
+        setNombreUsuario(nombreDesdeMeta);
+      }
+
+      if (!session?.user?.id) return;
+
+      const { data } = await supabase
+        .from('perfiles')
+        .select('nombre_completo, nombre')
+        .eq('id', session.user.id)
+        .maybeSingle();
+
+      if (!activo) return;
+
+      const nombreDesdeTabla = data?.nombre_completo || data?.nombre || '';
+      if (nombreDesdeTabla) {
+        setNombreUsuario(nombreDesdeTabla);
+      } else if (!nombreDesdeMeta) {
+        setNombreUsuario(session?.user?.email || 'Usuario ACF');
+      }
+    };
+
+    void cargarNombrePerfil();
+
+    return () => {
+      activo = false;
+    };
+  }, [session?.user?.id, session?.user?.email, session?.user?.user_metadata]);
+
+  const nombreMostrar = nombreUsuario || session?.user?.email || 'Usuario ACF';
 
   const handleLogout = async () => {
     setMenuMovilAbierto(false);
@@ -48,9 +87,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
     try {
       setCargandoUsuarios(true);
       setErrorAjustes(null);
-      const { data, error } = await supabase
-        .from('perfiles')
-        .select('*');
+      const { data, error } = await supabase.from('perfiles').select('*');
 
       if (error) throw error;
       setUsuarios(data || []);
@@ -65,7 +102,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const abrirAjustes = () => {
     setMenuMovilAbierto(false);
     setIsAjustesOpen(true);
-    cargarUsuarios();
+    void cargarUsuarios();
   };
 
   const cambiarRolUsuario = async (usuarioId: string, rolActual: string) => {
@@ -83,7 +120,9 @@ function Dashboard({ session, userRole }: DashboardProps) {
       if (error) throw error;
 
       if (!data || data.length === 0) {
-        setErrorAjustes('Supabase bloqueó el cambio por políticas RLS. Ejecuta el permiso de administrador en el SQL Editor.');
+        setErrorAjustes(
+          'Supabase bloqueó el cambio por políticas RLS. Ejecuta el permiso de administrador en el SQL Editor.'
+        );
         return;
       }
 
@@ -99,7 +138,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   };
 
   const copiarCodigo = (codigo: string) => {
-    navigator.clipboard.writeText(codigo);
+    void navigator.clipboard.writeText(codigo);
     setCodigoCopiado(codigo);
     setTimeout(() => setCodigoCopiado(null), 2000);
   };
@@ -107,14 +146,12 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const itemsNavegacion: {
     id: Vista;
     label: string;
-    labelCorto: string;
     activeClass: string;
-    icon: React.ReactNode;
+    icon: ReactNode;
   }[] = [
     {
       id: 'kanban',
-      label: 'Flujo Comercial',
-      labelCorto: 'Kanban',
+      label: 'Prospectos y Ventas',
       activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -127,7 +164,6 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'agenda',
       label: 'Agenda y Recordatorios',
-      labelCorto: 'Agenda',
       activeClass: 'bg-[#fa0101] text-white shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -139,8 +175,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'indicadores',
       label: 'Dashboard',
-      labelCorto: 'Indicadores',
-      activeClass: 'bg-indigo-500 text-white shadow-sm',
+      activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
           <path d="M4 19h16M7 15l4-4 3 3 5-6" strokeLinecap="round" strokeLinejoin="round" />
@@ -150,11 +185,14 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'excel',
       label: 'Base Histórica',
-      labelCorto: 'Historial',
-      activeClass: 'bg-emerald-600 text-white shadow-sm',
+      activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-          <path d="M4 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M4 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V6z"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       ),
     },
@@ -163,18 +201,15 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const vistaActualObj = itemsNavegacion.find((item) => item.id === vistaActiva);
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex flex-col">
-      {/* ==========================================
-          BARRA SUPERIOR CORPORATIVA (RESPONSIVA)
-          ========================================== */}
+    <div className="min-h-screen bg-[#f8fafc] flex flex-col overflow-x-hidden">
       <header className="sticky top-0 z-40 bg-[#00006a] text-white shadow-md border-b border-white/10">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Izquierda: Logo + Nombre */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white rounded-full overflow-hidden border-2 border-white/90 shadow-sm shrink-0">
+        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-3">
+          {/* Izquierda: Logo + Marca */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white rounded-full overflow-hidden border-2 border-white shadow-sm shrink-0">
               <img src="/Feliz_ACF.jpeg" alt="Logo ACF" className="w-full h-full object-cover" />
             </div>
-            <div className="leading-tight truncate">
+            <div className="leading-tight min-w-0">
               <h1 className="text-base sm:text-lg font-black tracking-wide flex items-center gap-1">
                 <span>CRM</span>
                 <span className="text-[#fa0101]">ACF</span>
@@ -182,15 +217,14 @@ function Dashboard({ session, userRole }: DashboardProps) {
               <p className="text-[11px] text-blue-200/80 hidden sm:block truncate">
                 Amor Cruzando Fronteras
               </p>
-              {/* En celular muestra en qué sección estás */}
               <p className="text-[11px] text-blue-200 sm:hidden truncate">
                 {vistaActualObj?.label}
               </p>
             </div>
           </div>
 
-          {/* Centro: Menú Desktop */}
-          <nav className="hidden lg:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10">
+          {/* Centro: Navegación Desktop */}
+          <nav className="hidden xl:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10">
             {itemsNavegacion.map((item) => {
               const activo = vistaActiva === item.id;
               return (
@@ -210,12 +244,12 @@ function Dashboard({ session, userRole }: DashboardProps) {
             })}
           </nav>
 
-          {/* Derecha: Usuario + Acciones (Desktop) */}
-          <div className="hidden lg:flex items-center gap-3">
+          {/* Derecha: Nombre de usuario + Ajustes + Salir (Desktop) */}
+          <div className="hidden xl:flex items-center gap-3">
             {userRole === 'admin' && (
               <button
                 onClick={abrirAjustes}
-                title="Ajustes del Sistema"
+                title="Equipo y Ajustes"
                 className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-lg text-xs font-bold border border-white/15 transition-colors cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -226,19 +260,20 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   />
                   <circle cx="12" cy="12" r="3" />
                 </svg>
-                <span>Ajustes</span>
+                <span>Equipo y Ajustes</span>
               </button>
             )}
 
-            <div className="flex flex-col text-right border-l border-white/15 pl-3">
-              <span className="text-xs font-semibold text-white max-w-[180px] truncate">
-                {session?.user?.email}
+            <div
+              className="flex flex-col text-right border-l border-white/15 pl-3"
+              title={session?.user?.email || ''}
+            >
+              <span className="text-xs font-bold text-white max-w-[190px] truncate">
+                {nombreMostrar}
               </span>
               <span
-                className={`text-[10px] font-bold mt-0.5 px-2 py-0.5 rounded-full inline-block w-max self-end ${
-                  userRole === 'admin'
-                    ? 'bg-[#fa0101] text-white'
-                    : 'bg-blue-400 text-[#00006a]'
+                className={`text-[10px] font-bold mt-0.5 px-2.5 py-0.5 rounded-full inline-block w-max self-end ${
+                  userRole === 'admin' ? 'bg-[#fa0101] text-white' : 'bg-white/20 text-white'
                 }`}
               >
                 {userRole === 'admin' ? 'Administrador' : 'Vendedor'}
@@ -250,18 +285,22 @@ function Dashboard({ session, userRole }: DashboardProps) {
               className="flex items-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm cursor-pointer"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1"
+                />
               </svg>
               <span>Salir</span>
             </button>
           </div>
 
-          {/* Botón Menú Hamburguesa (Móvil y Tablet) */}
-          <div className="flex lg:hidden items-center gap-2">
+          {/* Botones Móvil y Tablet */}
+          <div className="flex xl:hidden items-center gap-2">
             {userRole === 'admin' && (
               <button
                 onClick={abrirAjustes}
-                aria-label="Ajustes del Sistema"
+                aria-label="Equipo y Ajustes"
                 className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -294,31 +333,25 @@ function Dashboard({ session, userRole }: DashboardProps) {
           </div>
         </div>
 
-        {/* ==========================================
-            MENÚ DESPLEGABLE MÓVIL
-            ========================================== */}
+        {/* Menú desplegable móvil */}
         {menuMovilAbierto && (
-          <div className="lg:hidden bg-[#000055] border-t border-white/10 px-4 pt-3 pb-4 shadow-xl space-y-3">
-            {/* Tarjeta de usuario */}
+          <div className="xl:hidden bg-[#000055] border-t border-white/10 px-4 pt-3 pb-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2 bg-white/10 rounded-xl px-3.5 py-2.5 border border-white/10">
               <div className="min-w-0">
-                <p className="text-[11px] text-blue-200/80">Sesión activa</p>
-                <p className="text-xs font-bold text-white truncate">
-                  {session?.user?.email}
-                </p>
+                <p className="text-sm font-black text-white truncate">{nombreMostrar}</p>
+                {nombreMostrar !== session?.user?.email && (
+                  <p className="text-[11px] text-blue-200/80 truncate">{session?.user?.email}</p>
+                )}
               </div>
               <span
                 className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
-                  userRole === 'admin'
-                    ? 'bg-[#fa0101] text-white'
-                    : 'bg-blue-400 text-[#00006a]'
+                  userRole === 'admin' ? 'bg-[#fa0101] text-white' : 'bg-white/20 text-white'
                 }`}
               >
                 {userRole === 'admin' ? 'Administrador' : 'Vendedor'}
               </span>
             </div>
 
-            {/* Navegación móvil */}
             <div className="grid grid-cols-1 gap-1.5">
               {itemsNavegacion.map((item) => {
                 const activo = vistaActiva === item.id;
@@ -327,31 +360,26 @@ function Dashboard({ session, userRole }: DashboardProps) {
                     key={item.id}
                     onClick={() => cambiarVista(item.id)}
                     className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                      activo
-                        ? item.activeClass
-                        : 'text-blue-100 hover:bg-white/10'
+                      activo ? item.activeClass : 'text-blue-100 hover:bg-white/10'
                     }`}
                   >
                     <span className="flex items-center gap-3">
                       {item.icon}
                       <span>{item.label}</span>
                     </span>
-                    {activo && (
-                      <span className="w-2 h-2 rounded-full bg-current opacity-80" />
-                    )}
+                    {activo && <span className="w-2 h-2 rounded-full bg-current opacity-80" />}
                   </button>
                 );
               })}
             </div>
 
-            {/* Acciones inferiores móvil */}
             <div className="pt-2 border-t border-white/10 flex gap-2">
               {userRole === 'admin' && (
                 <button
                   onClick={abrirAjustes}
                   className="flex-1 flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white py-2.5 rounded-xl text-xs font-bold border border-white/15 cursor-pointer"
                 >
-                  <span>Ajustes</span>
+                  <span>Equipo y Ajustes</span>
                 </button>
               )}
               <button
@@ -365,20 +393,16 @@ function Dashboard({ session, userRole }: DashboardProps) {
         )}
       </header>
 
-      {/* Fondo semitransparente para cerrar menú móvil al tocar fuera */}
       {menuMovilAbierto && (
         <div
           onClick={() => setMenuMovilAbierto(false)}
-          className="fixed inset-0 top-16 bg-slate-900/40 z-30 lg:hidden"
+          className="fixed inset-0 top-16 bg-slate-900/40 z-30 xl:hidden"
         />
       )}
 
-      {/* ==========================================
-          CONTENEDOR PRINCIPAL DEL SISTEMA
-          ========================================== */}
-      <main className="flex-1 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto">
-          {vistaActiva === 'kanban' && <TableroKanban />}
+      <main className="flex-1 flex flex-col">
+        <div className="flex-1">
+          {vistaActiva === 'kanban' && <TableroKanban nombreAsesor={nombreMostrar} />}
           {vistaActiva === 'agenda' && (
             <AgendaRecordatorios
               onAbrirProspecto={() => {
@@ -393,18 +417,15 @@ function Dashboard({ session, userRole }: DashboardProps) {
         </div>
       </main>
 
-      {/* ==========================================
-          MODAL DE AJUSTES DEL SISTEMA (SOLO ADMIN)
-          ========================================== */}
+      {/* Modal de Equipo y Ajustes */}
       {isAjustesOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200">
-            {/* Encabezado */}
             <div className="bg-[#00006a] text-white px-5 sm:px-6 py-4 flex justify-between items-center">
               <div>
-                <h2 className="text-base sm:text-lg font-black">Ajustes del Sistema</h2>
+                <h2 className="text-base sm:text-lg font-black">Equipo y Ajustes del Sistema</h2>
                 <p className="text-xs text-blue-200">
-                  Gestión de equipo, roles y claves de acceso ACF
+                  Gestión de integrantes, roles y claves de acceso ACF
                 </p>
               </div>
               <button
@@ -416,20 +437,19 @@ function Dashboard({ session, userRole }: DashboardProps) {
             </div>
 
             <div className="p-4 sm:p-6 space-y-6 max-h-[75vh] overflow-y-auto">
-              {/* Claves de registro */}
               <div>
                 <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider mb-3">
                   Claves de Registro para Nuevo Personal
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex justify-between items-center">
+                  <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-xl p-3 flex justify-between items-center">
                     <div>
-                      <p className="text-xs font-bold text-blue-900">Perfil Vendedor</p>
+                      <p className="text-xs font-bold text-[#00006a]">Perfil Vendedor</p>
                       <p className="text-base font-black text-[#00006a] tracking-widest">ACF2026</p>
                     </div>
                     <button
                       onClick={() => copiarCodigo('ACF2026')}
-                      className="bg-white text-[#00006a] border border-blue-200 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-100 cursor-pointer"
+                      className="bg-white text-[#00006a] border border-[#00006a]/25 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#00006a]/10 cursor-pointer"
                     >
                       {codigoCopiado === 'ACF2026' ? '✓ Copiado' : 'Copiar'}
                     </button>
@@ -438,7 +458,9 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex justify-between items-center">
                     <div>
                       <p className="text-xs font-bold text-red-900">Perfil Administrador</p>
-                      <p className="text-base font-black text-[#fa0101] tracking-widest">ACFADMIN2026</p>
+                      <p className="text-base font-black text-[#fa0101] tracking-widest">
+                        ACFADMIN2026
+                      </p>
                     </div>
                     <button
                       onClick={() => copiarCodigo('ACFADMIN2026')}
@@ -450,14 +472,13 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 </div>
               </div>
 
-              {/* Gestión de usuarios */}
               <div>
                 <div className="flex justify-between items-center mb-3">
                   <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider">
-                    Usuarios Registrados ({usuarios.length})
+                    Integrantes Registrados ({usuarios.length})
                   </h3>
                   <button
-                    onClick={cargarUsuarios}
+                    onClick={() => void cargarUsuarios()}
                     className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
                   >
                     ↻ Actualizar lista
@@ -476,13 +497,13 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   </div>
                 ) : usuarios.length === 0 ? (
                   <p className="text-sm text-slate-400 text-center py-6 border border-dashed border-slate-200 rounded-xl">
-                    No se encontraron usuarios registrados.
+                    No se encontraron integrantes registrados.
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
                     {usuarios.map((u) => {
                       const esMiCuenta = u.id === session?.user?.id;
-                      const nombreMostrar = u.nombre_completo || u.nombre || 'Usuario ACF';
+                      const nombreLista = u.nombre_completo || u.nombre || 'Usuario ACF';
                       const correoMostrar =
                         u.email ||
                         u.correo ||
@@ -493,26 +514,31 @@ function Dashboard({ session, userRole }: DashboardProps) {
                           key={u.id}
                           className="p-3.5 bg-white flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 hover:bg-slate-50"
                         >
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                              <span className="truncate">{nombreMostrar}</span>
-                              {esMiCuenta && (
-                                <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold shrink-0">
-                                  Tú
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">
-                              {correoMostrar} {u.telefono ? `• ${u.telefono}` : ''}
-                            </p>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-[#00006a]/10 text-[#00006a] font-black text-xs flex items-center justify-center shrink-0">
+                              {nombreLista.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                                <span className="truncate">{nombreLista}</span>
+                                {esMiCuenta && (
+                                  <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold shrink-0">
+                                    Tú
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {correoMostrar} {u.telefono ? `• ${u.telefono}` : ''}
+                              </p>
+                            </div>
                           </div>
 
-                          <div className="flex items-center justify-between sm:justify-end gap-3">
+                          <div className="flex items-center justify-between sm:justify-end gap-2.5">
                             <span
                               className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                                 u.rol === 'admin'
                                   ? 'bg-red-100 text-[#fa0101]'
-                                  : 'bg-blue-100 text-[#00006a]'
+                                  : 'bg-[#00006a]/10 text-[#00006a]'
                               }`}
                             >
                               {u.rol === 'admin' ? 'Administrador' : 'Vendedor'}
@@ -520,7 +546,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
                             <button
                               disabled={esMiCuenta || actualizandoId === u.id}
-                              onClick={() => cambiarRolUsuario(u.id, u.rol)}
+                              onClick={() => void cambiarRolUsuario(u.id, u.rol)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
                                 esMiCuenta
                                   ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
@@ -542,11 +568,10 @@ function Dashboard({ session, userRole }: DashboardProps) {
               </div>
             </div>
 
-            {/* Pie del modal */}
             <div className="px-5 sm:px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
               <button
                 onClick={() => setIsAjustesOpen(false)}
-                className="bg-[#00006a] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-blue-900 transition-colors cursor-pointer"
+                className="bg-[#00006a] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-[#00004d] transition-colors cursor-pointer"
               >
                 Listo
               </button>

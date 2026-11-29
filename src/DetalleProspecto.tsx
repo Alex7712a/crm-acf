@@ -1,0 +1,1424 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { supabase } from './supabase';
+import { type ProspectoEditable } from './EditarEstadoModal';
+import {
+  abrirVistaPreviaPDF,
+  descargarCotizacionPDF,
+  generarEnlaceWhatsApp,
+} from './herramientasCRM';
+
+interface Actividad {
+  id: string;
+  fecha_interaccion: string;
+  tipo_interaccion: string;
+  detalles: string;
+  proximo_recontacto?: string | null;
+}
+
+interface Props {
+  prospecto: ProspectoEditable;
+  nombreAsesor?: string;
+  onVolver: () => void;
+  onActualizado: () => void;
+}
+
+const ETAPAS_CON_PAGO = ['Primer_Pago', 'Seguimiento', 'Cita_Cierre', 'Finalizado'];
+
+const ETIQUETAS_ETAPA: Record<string, string> = {
+  'En Pausa / Agenda': 'En Pausa / Agenda',
+  Nuevos: '1. Contactos / Informes',
+  'Contactos / Informes': '1. Contactos / Informes',
+  Asesoria: '2. Asesoría / Documentos',
+  'Asesoría / Documentos': '2. Asesoría / Documentos',
+  Primer_Pago: '3. Prospectos (Primer Pago)',
+  Seguimiento: '4. Seguimiento General',
+  Cita_Cierre: '5. Cita de Cierre',
+  Finalizado: '6. Finalizado',
+  No_Interesado: 'No Interesado',
+};
+
+function obtenerFechaHoyLocal(): string {
+  const ahora = new Date();
+  const anio = ahora.getFullYear();
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
+  const dia = String(ahora.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+export default function DetalleProspecto({
+  prospecto,
+  nombreAsesor,
+  onVolver,
+  onActualizado,
+}: Props) {
+  const [pestana, setPestana] = useState<'general' | 'familiares' | 'historial' | 'ventas'>(
+    'general'
+  );
+
+  // Datos locales editables del prospecto
+  const [datosLocales, setDatosLocales] = useState<ProspectoEditable>(prospecto);
+  const [editandoInfo, setEditandoInfo] = useState(false);
+  const [telefonoEdit, setTelefonoEdit] = useState(prospecto.telefono || '');
+  const [nacionalidadEdit, setNacionalidadEdit] = useState(prospecto.nacionalidad || '');
+  const [estadoUsaEdit, setEstadoUsaEdit] = useState(prospecto.titular_estado_eeuu || '');
+  const [medioEdit, setMedioEdit] = useState(prospecto.medio_contacto || '');
+  const [tramiteEdit, setTramiteEdit] = useState(prospecto.tipo_tramite || '');
+  const [guardandoInfo, setGuardandoInfo] = useState(false);
+
+  // Control comercial (etapa, docs, pagos, cita, cierre)
+  const [estado, setEstado] = useState(
+    prospecto.estado === 'Contactos / Informes' ? 'Nuevos' : prospecto.estado || 'Nuevos'
+  );
+  const [estatusConfirmacion, setEstatusConfirmacion] = useState('Analizando');
+  const [estatusDocs, setEstatusDocs] = useState(prospecto.estatus_documentos || 'Pendientes');
+  const [estatusPago, setEstatusPago] = useState(prospecto.estatus_pago || 'Pendiente');
+  const [estatusCita, setEstatusCita] = useState(prospecto.estatus_cita || 'Sin_Agendar');
+  const [resultadoTramite, setResultadoTramite] = useState(
+    prospecto.resultado_tramite || 'En_Proceso'
+  );
+  const [notaCierre, setNotaCierre] = useState('');
+  const [guardandoEtapa, setGuardandoEtapa] = useState(false);
+
+  // Familiares
+  const [agregandoFamiliar, setAgregandoFamiliar] = useState(false);
+  const [nuevoFamiliarNombre, setNuevoFamiliarNombre] = useState('');
+  const [familiarPaisEdit, setFamiliarPaisEdit] = useState(
+    prospecto.familiar_pais || prospecto.nacionalidad || 'México'
+  );
+  const [familiarEstadoEdit, setFamiliarEstadoEdit] = useState(prospecto.familiar_estado || '');
+  const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
+
+  // Historial de contactos (tabla actividades)
+  const [actividades, setActividades] = useState<Actividad[]>([]);
+  const [cargandoActividades, setCargandoActividades] = useState(true);
+  const [mostrandoFormActividad, setMostrandoFormActividad] = useState(false);
+  const [tipoInteraccion, setTipoInteraccion] = useState('Llamada');
+  const [detallesInteraccion, setDetallesInteraccion] = useState('');
+  const [proximoRecontacto, setProximoRecontacto] = useState('');
+  const [guardandoActividad, setGuardandoActividad] = useState(false);
+
+  // Ventas / Cotización PDF
+  const [tipoCotizacion, setTipoCotizacion] = useState<'unico' | 'varios'>('unico');
+  const [servicioCotizacion, setServicioCotizacion] = useState(
+    prospecto.tipo_tramite || 'Visa de turista particular'
+  );
+  const [beneficiariosSeleccionados, setBeneficiariosSeleccionados] = useState<string[]>([]);
+  const [precioPorPersona, setPrecioPorPersona] = useState('600');
+  const [pagoInicial, setPagoInicial] = useState('300');
+  const [condicionesCotizacion, setCondicionesCotizacion] = useState(
+    'Pago en 2 partes: anticipo al iniciar y liquidación antes de la cita.'
+  );
+  const [procesandoPDF, setProcesandoPDF] = useState<'descarga' | 'preview' | null>(null);
+
+  const cargarBitacora = async (idProspecto: string) => {
+    try {
+      setCargandoActividades(true);
+      const { data } = await supabase
+        .from('actividades')
+        .select('*')
+        .eq('prospecto_id', idProspecto)
+        .order('fecha_interaccion', { ascending: false });
+      if (data) setActividades(data as Actividad[]);
+    } finally {
+      setCargandoActividades(false);
+    }
+  };
+
+  useEffect(() => {
+    setDatosLocales(prospecto);
+    setTelefonoEdit(prospecto.telefono || '');
+    setNacionalidadEdit(prospecto.nacionalidad || '');
+    setEstadoUsaEdit(prospecto.titular_estado_eeuu || '');
+    setMedioEdit(prospecto.medio_contacto || '');
+    setTramiteEdit(prospecto.tipo_tramite || '');
+    setEstado(
+      prospecto.estado === 'Contactos / Informes' ? 'Nuevos' : prospecto.estado || 'Nuevos'
+    );
+    setEstatusConfirmacion('Analizando');
+    setEstatusDocs(prospecto.estatus_documentos || 'Pendientes');
+    setEstatusPago(prospecto.estatus_pago || 'Pendiente');
+    setEstatusCita(prospecto.estatus_cita || 'Sin_Agendar');
+    setResultadoTramite(prospecto.resultado_tramite || 'En_Proceso');
+    setFamiliarPaisEdit(prospecto.familiar_pais || prospecto.nacionalidad || 'México');
+    setFamiliarEstadoEdit(prospecto.familiar_estado || '');
+    setServicioCotizacion(prospecto.tipo_tramite || 'Visa de turista particular');
+
+    const listaInicial = (prospecto.familiar_nombre || '')
+      .split(/\n|,|;/)
+      .map((f) => f.trim())
+      .filter((f) => f && f !== '-');
+    setBeneficiariosSeleccionados(
+      listaInicial.length > 0 ? listaInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
+    );
+
+    void cargarBitacora(prospecto.id);
+  }, [prospecto]);
+
+  const familiaresLista = (datosLocales.familiar_nombre || '')
+    .split(/\n|,|;/)
+    .map((f) => f.trim())
+    .filter((f) => f && f !== '-');
+
+  const opcionesBeneficiarios =
+    familiaresLista.length > 0
+      ? familiaresLista
+      : [`${datosLocales.nombre_cliente} (Para sí mismo)`];
+
+  const esFinalizado = estado === 'Finalizado';
+  const esDenegado = esFinalizado && resultadoTramite === 'Denegado';
+  const faltaResultadoFinal = esFinalizado && resultadoTramite === 'En_Proceso';
+  const requiereLiquidacion =
+    esFinalizado && resultadoTramite === 'Aprobado' && estatusPago !== 'Liquidado';
+  const requierePagoYEstaPendiente =
+    ETAPAS_CON_PAGO.includes(estado) && estatusPago === 'Pendiente' && !esDenegado;
+
+  const proximoSeguimiento = actividades.find((a) => Boolean(a.proximo_recontacto));
+
+  const linkWhatsAppDirecto = generarEnlaceWhatsApp(
+    datosLocales.telefono,
+    `Hola ${datosLocales.nombre_cliente}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite de ${datosLocales.tipo_tramite || 'asesoría migratoria'}.`,
+    datosLocales.nacionalidad
+  );
+
+  const personasParaPDF =
+    beneficiariosSeleccionados.length > 0 ? beneficiariosSeleccionados : opcionesBeneficiarios;
+  const precioNum = Math.max(0, Number(precioPorPersona) || 0);
+  const pagoInicialNum = Math.max(0, Number(pagoInicial) || 0);
+  const totalUSD = precioNum * personasParaPDF.length;
+  const referenciaPDF = `ACF-${datosLocales.id.slice(0, 6).toUpperCase()}`;
+
+  const datosPDF = {
+    idReferencia: referenciaPDF,
+    nombreCliente: datosLocales.nombre_cliente,
+    telefono: datosLocales.telefono,
+    servicio: servicioCotizacion,
+    personasIncluidas: personasParaPDF,
+    precioPorPersona: precioNum,
+    pagoInicial: pagoInicialNum,
+    condiciones: condicionesCotizacion,
+    asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Amor Cruzando Fronteras',
+  };
+
+  const linkWhatsAppCotizacion = generarEnlaceWhatsApp(
+    datosLocales.telefono,
+    `Hola ${datosLocales.nombre_cliente}, te compartimos tu cotización de Amor Cruzando Fronteras:\n\n` +
+      `• Servicio: ${servicioCotizacion}\n` +
+      `• Beneficiarios (${personasParaPDF.length}): ${personasParaPDF.join(', ')}\n` +
+      `• Total de servicios: $${totalUSD.toLocaleString('en-US')} USD\n` +
+      `• Pago inicial propuesto: $${pagoInicialNum.toLocaleString('en-US')} USD\n` +
+      `• Condiciones: ${condicionesCotizacion}\n\n` +
+      `Enseguida te adjunto el documento PDF con el detalle completo.`,
+    datosLocales.nacionalidad
+  );
+
+  const guardarInfoGeneral = async (e: FormEvent) => {
+    e.preventDefault();
+    setGuardandoInfo(true);
+    try {
+      const { error } = await supabase
+        .from('prospectos')
+        .update({
+          telefono: telefonoEdit.trim() || null,
+          nacionalidad: nacionalidadEdit.trim() || null,
+          titular_estado_eeuu: estadoUsaEdit.trim() || null,
+          medio_contacto: medioEdit.trim() || null,
+          tipo_tramite: tramiteEdit.trim() || null,
+        })
+        .eq('id', datosLocales.id);
+
+      if (error) throw error;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        telefono: telefonoEdit.trim() || null,
+        nacionalidad: nacionalidadEdit.trim() || null,
+        titular_estado_eeuu: estadoUsaEdit.trim() || null,
+        medio_contacto: medioEdit.trim() || null,
+        tipo_tramite: tramiteEdit.trim() || null,
+      }));
+      setServicioCotizacion(tramiteEdit.trim() || 'Visa de turista particular');
+      setEditandoInfo(false);
+      onActualizado();
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Error al actualizar información';
+      alert(`No se pudo guardar la información general: ${msg}`);
+    } finally {
+      setGuardandoInfo(false);
+    }
+  };
+
+  const guardarAvanceComercial = async (e: FormEvent) => {
+    e.preventDefault();
+
+    if (faltaResultadoFinal) {
+      alert(
+        "Resultado Requerido:\nPara finalizar el trámite debes seleccionar si fue 'Aprobado' o 'Denegado / Cancelado'."
+      );
+      return;
+    }
+
+    if (ETAPAS_CON_PAGO.includes(estado) && estatusDocs === 'Pendientes' && !esDenegado) {
+      alert(
+        'Validación de Documentos:\nNo puedes avanzar a pagos, citas o cierre si los documentos siguen marcados como pendientes.'
+      );
+      return;
+    }
+
+    if (requierePagoYEstaPendiente) {
+      alert(
+        "Validación de Pago:\nNo puedes avanzar a 'Primer Pago' ni a etapas posteriores mientras el pago siga marcado como 'Pendiente de Pago'."
+      );
+      return;
+    }
+
+    if (requiereLiquidacion) {
+      alert(
+        "Candado de Liquidación:\nPara concluir un trámite como 'Aprobado' y enviarlo al Historial, el Estado de Pagos debe estar en 'Trámite Liquidado'."
+      );
+      return;
+    }
+
+    setGuardandoEtapa(true);
+    const fechaHoy = obtenerFechaHoyLocal();
+
+    try {
+      const { error: updateError } = await supabase
+        .from('prospectos')
+        .update({
+          estado,
+          estatus_documentos: estatusDocs,
+          estatus_pago: estatusPago,
+          estatus_cita: estatusCita,
+          resultado_tramite: resultadoTramite,
+        })
+        .eq('id', datosLocales.id);
+
+      if (updateError) throw updateError;
+
+      if (esFinalizado || notaCierre.trim()) {
+        const notaBitacora =
+          notaCierre.trim() ||
+          `Trámite finalizado (${
+            resultadoTramite === 'Aprobado' ? 'Aprobado y Liquidado' : 'Denegado / Cancelado'
+          }).`;
+
+        await supabase.from('actividades').insert([
+          {
+            prospecto_id: datosLocales.id,
+            tipo_interaccion: esFinalizado ? 'Cierre de Trámite' : 'Actualización Comercial',
+            fecha_interaccion: fechaHoy,
+            detalles: notaBitacora,
+            proximo_recontacto: null,
+          },
+        ]);
+      }
+
+      if (esFinalizado) {
+        const etiquetaEstatus =
+          resultadoTramite === 'Aprobado'
+            ? 'Finalizado - Aprobado (Liquidado)'
+            : 'Finalizado - Denegado';
+
+        await supabase.from('historial_clientes').insert([
+          {
+            fecha_contacto: fechaHoy,
+            responsable: nombreAsesor || datosLocales.vendedor_nombre || 'CRM ACF',
+            nombre_contacto: datosLocales.nombre_cliente,
+            telefono: datosLocales.telefono || 'S/N',
+            pais: datosLocales.familiar_pais || datosLocales.nacionalidad || 'México',
+            estado_usa: datosLocales.titular_estado_eeuu || '',
+            familiares_traer: datosLocales.familiar_nombre || '-',
+            medio: datosLocales.medio_contacto || 'CRM ACF',
+            estatus: etiquetaEstatus,
+            notas_adicionales:
+              notaCierre.trim() ||
+              `Trámite: ${datosLocales.tipo_tramite || 'Visa de Turista'} | Resultado: ${resultadoTramite}`,
+          },
+        ]);
+
+        alert(
+          'Trámite finalizado con éxito. El expediente ya quedó archivado en la Base Histórica y el Dashboard.'
+        );
+        onActualizado();
+        onVolver();
+        return;
+      }
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        estado,
+        estatus_documentos: estatusDocs,
+        estatus_pago: estatusPago,
+        estatus_cita: estatusCita,
+        resultado_tramite: resultadoTramite,
+      }));
+      setNotaCierre('');
+      await cargarBitacora(datosLocales.id);
+      onActualizado();
+      alert('Avance comercial actualizado correctamente.');
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Error desconocido';
+      alert(`Error al guardar cambios: ${msg}`);
+    } finally {
+      setGuardandoEtapa(false);
+    }
+  };
+
+  const guardarNuevoFamiliar = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!nuevoFamiliarNombre.trim()) return;
+
+    setGuardandoFamiliar(true);
+    try {
+      const nuevaLista = [...familiaresLista, nuevoFamiliarNombre.trim()];
+      const cadenaActualizada = nuevaLista.join(', ');
+
+      const { error } = await supabase
+        .from('prospectos')
+        .update({
+          familiar_nombre: cadenaActualizada,
+          familiar_pais: familiarPaisEdit.trim() || null,
+          familiar_estado: familiarEstadoEdit.trim() || null,
+        })
+        .eq('id', datosLocales.id);
+
+      if (error) throw error;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        familiar_nombre: cadenaActualizada,
+        familiar_pais: familiarPaisEdit.trim() || null,
+        familiar_estado: familiarEstadoEdit.trim() || null,
+      }));
+      setBeneficiariosSeleccionados((prev) => [...prev, nuevoFamiliarNombre.trim()]);
+      setNuevoFamiliarNombre('');
+      setAgregandoFamiliar(false);
+      onActualizado();
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Error desconocido';
+      alert(`No se pudo agregar el familiar: ${msg}`);
+    } finally {
+      setGuardandoFamiliar(false);
+    }
+  };
+
+  const guardarActividad = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!detallesInteraccion.trim() && !proximoRecontacto) {
+      alert('Escribe los detalles del contacto o selecciona una fecha de próximo seguimiento.');
+      return;
+    }
+
+    setGuardandoActividad(true);
+    try {
+      const { error } = await supabase.from('actividades').insert([
+        {
+          prospecto_id: datosLocales.id,
+          tipo_interaccion: tipoInteraccion,
+          fecha_interaccion: obtenerFechaHoyLocal(),
+          detalles:
+            detallesInteraccion.trim() || 'Seguimiento programado desde ficha del prospecto.',
+          proximo_recontacto: proximoRecontacto || null,
+        },
+      ]);
+
+      if (error) throw error;
+
+      setDetallesInteraccion('');
+      setProximoRecontacto('');
+      setMostrandoFormActividad(false);
+      await cargarBitacora(datosLocales.id);
+      onActualizado();
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Error desconocido';
+      alert(`No se pudo registrar la actividad: ${msg}`);
+    } finally {
+      setGuardandoActividad(false);
+    }
+  };
+
+  const toggleBeneficiario = (nombre: string) => {
+    setBeneficiariosSeleccionados((prev) =>
+      prev.includes(nombre) ? prev.filter((item) => item !== nombre) : [...prev, nombre]
+    );
+  };
+
+  const handleDescargarPDF = async () => {
+    try {
+      setProcesandoPDF('descarga');
+      await descargarCotizacionPDF(datosPDF);
+    } catch (error) {
+      console.error('Error al generar PDF:', error);
+      alert('No se pudo generar el PDF. Intenta nuevamente.');
+    } finally {
+      setProcesandoPDF(null);
+    }
+  };
+
+  const handleVistaPreviaPDF = async () => {
+    try {
+      setProcesandoPDF('preview');
+      await abrirVistaPreviaPDF(datosPDF);
+    } catch (error) {
+      console.error('Error al abrir vista previa PDF:', error);
+      alert('No se pudo abrir la vista previa del PDF.');
+    } finally {
+      setProcesandoPDF(null);
+    }
+  };
+
+  const handleCambioConfirmacion = (nuevoEstatus: string) => {
+    setEstatusConfirmacion(nuevoEstatus);
+    if (
+      nuevoEstatus === 'Confirmado_SI' &&
+      (estado === 'Nuevos' || estado === 'En Pausa / Agenda')
+    ) {
+      setEstado('Asesoria');
+    } else if (nuevoEstatus === 'No_Interesado') {
+      setEstado('No_Interesado');
+    }
+  };
+
+  return (
+    <div className="p-3 sm:p-6 bg-[#f8fafc] min-h-full max-w-[1500px] mx-auto w-full">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-5">
+        {/* Navegación superior y WhatsApp */}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={onVolver}
+              className="inline-flex items-center gap-2 bg-[#00006a]/[0.06] hover:bg-[#00006a]/15 text-[#00006a] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+            >
+              <span>← Volver a la lista</span>
+            </button>
+
+            {linkWhatsAppDirecto && (
+              <a
+                href={linkWhatsAppDirecto}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+              >
+                <svg className="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M20.52 3.48A11.86 11.86 0 0012.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.87 11.87 0 005.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zM12.07 21.8h-.01a9.87 9.87 0 01-5.03-1.38l-.36-.21-3.73.98.99-3.64-.24-.37a9.85 9.85 0 01-1.52-5.26c0-5.46 4.44-9.9 9.91-9.9 2.65 0 5.13 1.03 7 2.9a9.84 9.84 0 012.9 7c0 5.46-4.44 9.88-9.91 9.88zm5.43-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z" />
+                </svg>
+                <span>Abrir WhatsApp</span>
+              </a>
+            )}
+          </div>
+
+          {/* Nombre del cliente */}
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
+              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight break-words">
+                {datosLocales.nombre_cliente}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {datosLocales.tipo_tramite || 'Asesoría Migratoria'} •{' '}
+                {datosLocales.telefono || 'Sin WhatsApp registrado'}
+              </p>
+            </div>
+          </div>
+
+          {/* Pestañas (deslizables en móvil, limpias en desktop) */}
+          <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-3.5 -mx-1 px-1">
+            {(
+              [
+                { id: 'general', label: 'General' },
+                { id: 'familiares', label: `Familiares (${familiaresLista.length || 1})` },
+                { id: 'historial', label: `Historial (${actividades.length})` },
+                { id: 'ventas', label: 'Ventas y Cotización' },
+              ] as const
+            ).map((tab) => {
+              const activa = pestana === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPestana(tab.id)}
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    activa
+                      ? 'bg-[#00006a] text-white shadow-sm'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:border-[#00006a]/40 hover:text-[#00006a]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ======================================================
+            PESTAÑA 1: GENERAL
+            ====================================================== */}
+        {pestana === 'general' && (
+          <div className="space-y-5">
+            <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-[#00006a]">
+                  Resumen del prospecto
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Información general y situación comercial del expediente.
+                </p>
+              </div>
+              <span className="bg-white border border-[#00006a]/25 text-[#00006a] px-3.5 py-1.5 rounded-full text-xs font-bold shadow-2xs">
+                {ETIQUETAS_ETAPA[datosLocales.estado || 'Nuevos'] || datosLocales.estado || 'Nuevo'}
+              </span>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setEditandoInfo((prev) => !prev)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                <span>{editandoInfo ? 'Cancelar edición' : 'Editar información general'}</span>
+              </button>
+            </div>
+
+            {editandoInfo && (
+              <form
+                onSubmit={guardarInfoGeneral}
+                className="bg-slate-50 border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">WhatsApp</label>
+                  <input
+                    type="text"
+                    value={telefonoEdit}
+                    onChange={(e) => setTelefonoEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Servicio de interés
+                  </label>
+                  <input
+                    type="text"
+                    value={tramiteEdit}
+                    onChange={(e) => setTramiteEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    País / Nacionalidad
+                  </label>
+                  <input
+                    type="text"
+                    value={nacionalidadEdit}
+                    onChange={(e) => setNacionalidadEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Estado en EE. UU.
+                  </label>
+                  <input
+                    type="text"
+                    value={estadoUsaEdit}
+                    onChange={(e) => setEstadoUsaEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Cómo conoció ACF
+                  </label>
+                  <input
+                    type="text"
+                    value={medioEdit}
+                    onChange={(e) => setMedioEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={guardandoInfo}
+                    className="w-full bg-[#fa0101] hover:bg-red-700 text-white py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold shadow-xs cursor-pointer disabled:opacity-60"
+                  >
+                    {guardandoInfo ? 'Guardando...' : 'Guardar datos'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                <h4 className="text-base font-black text-[#00006a] border-b border-slate-100 pb-2.5">
+                  Información de contacto
+                </h4>
+                <div className="space-y-3 text-sm">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">WhatsApp</p>
+                    {linkWhatsAppDirecto ? (
+                      <a
+                        href={linkWhatsAppDirecto}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-emerald-700 hover:underline"
+                      >
+                        {datosLocales.telefono}
+                      </a>
+                    ) : (
+                      <p className="font-bold text-slate-800">Sin registrar</p>
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">País / Nacionalidad</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.nacionalidad || 'Sin especificar'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Estado en EE. UU.</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.titular_estado_eeuu || 'Sin especificar'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Asesor responsable</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.vendedor_nombre || nombreAsesor || 'Equipo ACF'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                <h4 className="text-base font-black text-[#00006a] border-b border-slate-100 pb-2.5">
+                  Información comercial
+                </h4>
+                <div className="space-y-3 text-sm">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Servicio de interés</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.tipo_tramite || 'General'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Cómo conoció ACF</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.medio_contacto || 'Registro directo'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Estado de documentación</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.estatus_documentos || 'Pendientes'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">Estado de pagos</p>
+                    <p className="font-bold text-slate-800">
+                      {datosLocales.estatus_pago === 'Liquidado'
+                        ? 'Trámite Liquidado'
+                        : datosLocales.estatus_pago === 'Abono_Inicial'
+                        ? 'Abono Inicial Realizado'
+                        : 'Pendiente de Pago'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={guardarAvanceComercial}
+              className="bg-[#00006a]/[0.025] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-4"
+            >
+              <div>
+                <h4 className="text-base font-black text-[#00006a]">
+                  Avance comercial y validaciones del trámite
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Actualiza etapa, documentación, pagos y cierre del expediente con las reglas de ACF.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Etapa comercial
+                  </label>
+                  <select
+                    value={estado}
+                    onChange={(e) => setEstado(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                  >
+                    <option value="En Pausa / Agenda">En Pausa / Agenda</option>
+                    <option value="Nuevos">1. Contactos / Informes</option>
+                    <option value="Asesoria">2. Asesoría / Documentos</option>
+                    <option value="Primer_Pago">3. Primer Pago</option>
+                    <option value="Seguimiento">4. Seguimiento General</option>
+                    <option value="Cita_Cierre">5. Cita de Cierre</option>
+                    <option value="Finalizado">6. Finalizado (Archivar)</option>
+                    <option value="No_Interesado">No Interesado</option>
+                  </select>
+                </div>
+
+                {(estado === 'Nuevos' || estado === 'En Pausa / Agenda') && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Resultado del acercamiento
+                    </label>
+                    <select
+                      value={estatusConfirmacion}
+                      onChange={(e) => handleCambioConfirmacion(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Analizando">Lo pensará / En seguimiento</option>
+                      <option value="Confirmado_SI">Confirmó SÍ (Pasar a Asesoría)</option>
+                      <option value="No_Interesado">No interesado</option>
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Documentación
+                  </label>
+                  <select
+                    value={estatusDocs}
+                    onChange={(e) => setEstatusDocs(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                  >
+                    <option value="Pendientes">Pendientes</option>
+                    <option value="Fotos_Recibidas">Recibidos por WhatsApp (Fotos)</option>
+                    <option value="Escaneados">Escaneados (PDF)</option>
+                    <option value="Fisicos">Entregados en Oficina</option>
+                  </select>
+                </div>
+
+                {ETAPAS_CON_PAGO.includes(estado) && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Estado de pagos
+                    </label>
+                    <select
+                      value={estatusPago}
+                      onChange={(e) => setEstatusPago(e.target.value)}
+                      className={`w-full border bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold ${
+                        requierePagoYEstaPendiente || requiereLiquidacion
+                          ? 'border-[#fa0101] text-[#fa0101]'
+                          : 'border-slate-300 text-emerald-700'
+                      }`}
+                    >
+                      <option value="Pendiente">Pendiente de Pago</option>
+                      <option value="Abono_Inicial">Abono Inicial Realizado</option>
+                      <option value="Liquidado">Trámite Liquidado</option>
+                    </select>
+                  </div>
+                )}
+
+                {estado === 'Cita_Cierre' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Estado de cita
+                    </label>
+                    <select
+                      value={estatusCita}
+                      onChange={(e) => setEstatusCita(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Sin_Agendar">Pendiente de Agendar</option>
+                      <option value="Agendada">Cita Agendada</option>
+                      <option value="Asistio">Asistió a Cita</option>
+                    </select>
+                  </div>
+                )}
+
+                {esFinalizado && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Resultado final del trámite
+                    </label>
+                    <select
+                      value={resultadoTramite}
+                      onChange={(e) => setResultadoTramite(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
+                    >
+                      <option value="En_Proceso">Selecciona resultado...</option>
+                      <option value="Aprobado">Aprobado (Requiere Liquidación)</option>
+                      <option value="Denegado">Denegado / Cancelado</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {(requierePagoYEstaPendiente || requiereLiquidacion || faltaResultadoFinal) && (
+                <div className="bg-red-50 border border-red-200 text-[#fa0101] rounded-xl px-3.5 py-2.5 text-xs font-bold">
+                  {faltaResultadoFinal
+                    ? 'Selecciona si el trámite fue Aprobado o Denegado antes de finalizar.'
+                    : requiereLiquidacion
+                    ? 'Candado de Liquidación: para cerrar un trámite Aprobado el pago debe estar en "Trámite Liquidado".'
+                    : 'Debes registrar al menos "Abono Inicial Realizado" para guardar en esta etapa.'}
+                </div>
+              )}
+
+              {esFinalizado && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Observaciones finales para el Historial (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={notaCierre}
+                    onChange={(e) => setNotaCierre(e.target.value)}
+                    placeholder="Ej. Visa aprobada por 10 años y pago liquidado..."
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={guardandoEtapa}
+                  className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {guardandoEtapa
+                    ? 'Guardando...'
+                    : esFinalizado
+                    ? 'Finalizar y Archivar'
+                    : 'Guardar avance comercial'}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-base font-black text-[#00006a]">
+                  Próximo seguimiento comercial
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPestana('historial');
+                    setMostrandoFormActividad(true);
+                  }}
+                  className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
+                >
+                  + Programar seguimiento
+                </button>
+              </div>
+
+              {proximoSeguimiento ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Próxima acción</p>
+                    <p className="text-sm font-bold text-slate-800 mt-1">
+                      {proximoSeguimiento.detalles}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Fecha programada</p>
+                    <p className="text-sm font-bold text-[#00006a] mt-1">
+                      {proximoSeguimiento.proximo_recontacto}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">Canal</p>
+                    <p className="text-sm font-bold text-slate-800 mt-1">
+                      {proximoSeguimiento.tipo_interaccion}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs sm:text-sm text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4">
+                  No hay un seguimiento futuro agendado para este prospecto todavía.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================
+            PESTAÑA 2: FAMILIARES
+            ====================================================== */}
+        {pestana === 'familiares' && (
+          <div className="space-y-5">
+            <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-2xl p-4">
+                <p className="text-xs font-bold text-[#00006a]">Familiares / Beneficiarios</p>
+                <p className="text-2xl font-black text-[#00006a] mt-1">
+                  {familiaresLista.length || 1}
+                </p>
+              </div>
+              <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4">
+                <p className="text-xs font-bold text-[#fa0101]">País y destino registrados</p>
+                <p className="text-base sm:text-lg font-black text-slate-800 mt-1">
+                  {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'} →{' '}
+                  {datosLocales.titular_estado_eeuu || 'EE. UU.'}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setAgregandoFamiliar((prev) => !prev)}
+                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                {agregandoFamiliar ? 'Cancelar' : '+ Agregar familiar'}
+              </button>
+            </div>
+
+            {agregandoFamiliar && (
+              <form
+                onSubmit={guardarNuevoFamiliar}
+                className="bg-slate-50 border border-[#00006a]/20 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre y parentesco
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={nuevoFamiliarNombre}
+                    onChange={(e) => setNuevoFamiliarNombre(e.target.value)}
+                    placeholder="Ej. Mamá: Isabel Ruiz"
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">País</label>
+                  <input
+                    type="text"
+                    value={familiarPaisEdit}
+                    onChange={(e) => setFamiliarPaisEdit(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Estado / Ciudad
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={familiarEstadoEdit}
+                      onChange={(e) => setFamiliarEstadoEdit(e.target.value)}
+                      placeholder="Ej. Estado de México"
+                      className="flex-1 border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      disabled={guardandoFamiliar}
+                      className="bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {guardandoFamiliar ? '...' : 'Guardar'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-3">
+              {opcionesBeneficiarios.map((persona, idx) => (
+                <div
+                  key={`${persona}-${idx}`}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center font-black text-sm shrink-0">
+                      {persona.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-black text-base text-[#00006a] break-words">{persona}</p>
+                      <p className="text-xs text-slate-500">
+                        Beneficiario #{idx + 1} • {datosLocales.tipo_tramite || 'Trámite ACF'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3.5 text-sm">
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-500">País</p>
+                      <p className="font-bold text-slate-800">
+                        {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Estado o departamento
+                      </p>
+                      <p className="font-bold text-slate-800">
+                        {datosLocales.familiar_estado || 'Sin especificar'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-500">Destino en EE. UU.</p>
+                      <p className="font-bold text-slate-800">
+                        {datosLocales.titular_estado_eeuu || 'Por definir'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================
+            PESTAÑA 3: HISTORIAL DE CONTACTOS
+            ====================================================== */}
+        {pestana === 'historial' && (
+          <div className="space-y-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Consulta las llamadas, mensajes, asesorías y acuerdos registrados con este prospecto.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMostrandoFormActividad((prev) => !prev)}
+                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                {mostrandoFormActividad ? 'Cerrar formulario' : '+ Registrar actividad'}
+              </button>
+
+              {mostrandoFormActividad && (
+                <form
+                  onSubmit={guardarActividad}
+                  className="bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 space-y-3"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Canal / Tipo de actividad
+                      </label>
+                      <select
+                        value={tipoInteraccion}
+                        onChange={(e) => setTipoInteraccion(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      >
+                        <option value="Llamada">Llamada Telefónica</option>
+                        <option value="WhatsApp">Mensaje de WhatsApp</option>
+                        <option value="Oficina">Visita a Oficina</option>
+                        <option value="Seguimiento">Seguimiento Programado</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Próximo seguimiento (Para Agenda)
+                      </label>
+                      <input
+                        type="date"
+                        value={proximoRecontacto}
+                        onChange={(e) => setProximoRecontacto(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Acuerdos, dudas y notas del contacto
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={detallesInteraccion}
+                      onChange={(e) => setDetallesInteraccion(e.target.value)}
+                      placeholder="Ej. Se explicó proceso y costos; enviará pasaporte el viernes..."
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={guardandoActividad}
+                      className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {guardandoActividad ? 'Guardando...' : 'Guardar actividad'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {cargandoActividades ? (
+                <div className="py-8 flex justify-center">
+                  <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#00006a]"></div>
+                </div>
+              ) : actividades.length === 0 ? (
+                <p className="text-sm text-slate-500 pt-2">
+                  Todavía no hay actividades registradas.
+                </p>
+              ) : (
+                <div className="space-y-3 pt-2">
+                  {actividades.map((act) => (
+                    <div
+                      key={act.id}
+                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <span className="font-black text-base text-[#00006a]">
+                          {act.tipo_interaccion}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-500">
+                          {act.fecha_interaccion}
+                        </span>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                          Acuerdos y compromisos
+                        </p>
+                        <p className="text-sm text-slate-800 mt-1">{act.detalles}</p>
+                      </div>
+
+                      <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-xl p-3.5 text-xs sm:text-sm">
+                        <p className="font-bold text-[#00006a]">Próximo seguimiento acordado</p>
+                        {act.proximo_recontacto ? (
+                          <p className="text-slate-700 mt-1 font-semibold">
+                            Fecha programada:{' '}
+                            <span className="text-[#fa0101] font-bold">
+                              {act.proximo_recontacto}
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-slate-500 mt-1">No se programó otro seguimiento.</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================
+            PESTAÑA 4: VENTAS Y COTIZACIÓN PDF
+            ====================================================== */}
+        {pestana === 'ventas' && (
+          <div className="space-y-5">
+            <div>
+              <h3 className="text-lg font-black text-slate-900">Gestión de ventas</h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Prepara la propuesta comercial, revísala en vista previa, descarga el PDF de ACF y compártelo por WhatsApp.
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-2xs">
+              <div>
+                <h4 className="text-base font-black text-slate-900">Información del servicio</h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Estos datos se recuperan automáticamente del registro del prospecto.
+                </p>
+              </div>
+
+              <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-2xl p-4 space-y-3">
+                <div>
+                  <p className="text-sm font-black text-[#00006a]">Tipo de cotización</p>
+                  <p className="text-xs text-slate-500">
+                    Selecciona cómo deseas cotizar los servicios.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTipoCotizacion('unico')}
+                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                      tipoCotizacion === 'unico'
+                        ? 'bg-[#00006a] text-white shadow-xs'
+                        : 'bg-white text-[#00006a] border border-[#00006a]/25 hover:bg-[#00006a]/5'
+                    }`}
+                  >
+                    Un servicio para todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTipoCotizacion('varios')}
+                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                      tipoCotizacion === 'varios'
+                        ? 'bg-[#00006a] text-white shadow-xs'
+                        : 'bg-white text-[#00006a] border border-[#00006a]/25 hover:bg-[#00006a]/5'
+                    }`}
+                  >
+                    Cotización por beneficiario
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                    Servicio solicitado
+                  </label>
+                  <input
+                    type="text"
+                    value={servicioCotizacion}
+                    onChange={(e) => setServicioCotizacion(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Precio por persona (USD)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        value={precioPorPersona}
+                        onChange={(e) => setPrecioPorPersona(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#00006a]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Pago inicial (USD)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        value={pagoInicial}
+                        onChange={(e) => setPagoInicial(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      Condiciones de pago
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={condicionesCotizacion}
+                      onChange={(e) => setCondicionesCotizacion(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <p className="text-xs font-bold text-slate-600 uppercase tracking-wide">
+                    Beneficiarios que recibirán los servicios
+                  </p>
+                  <div className="space-y-2">
+                    {opcionesBeneficiarios.map((nombre) => {
+                      const marcado = beneficiariosSeleccionados.includes(nombre);
+                      return (
+                        <label
+                          key={nombre}
+                          className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                            marcado
+                              ? 'bg-[#00006a]/[0.04] border-[#00006a]/40'
+                              : 'bg-white border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={marcado}
+                            onChange={() => toggleBeneficiario(nombre)}
+                            className="w-4 h-4 accent-[#00006a] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 break-words">{nombre}</p>
+                            <p className="text-xs text-slate-500">
+                              {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs font-bold text-[#00006a] pt-1">
+                    {personasParaPDF.length} beneficiario(s) incluido(s) en la propuesta.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Tarjeta: Resumen + Vista previa PDF + Descargar PDF + Abrir WhatsApp */}
+            <div className="bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-black text-[#00006a]">{servicioCotizacion}</h4>
+                  <span className="bg-white border border-[#00006a]/20 text-[#00006a] px-2.5 py-0.5 rounded-full text-[11px] font-bold">
+                    Ref. {referenciaPDF}
+                  </span>
+                </div>
+                <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold">
+                  Cotización activa
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-xs text-slate-600 font-semibold">
+                  Personas incluidas:{' '}
+                  <span className="font-bold text-slate-900">{personasParaPDF.length}</span>
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#00006a]">
+                  ${totalUSD.toLocaleString('en-US')} USD
+                </p>
+                <p className="text-sm text-slate-700">
+                  Pago inicial propuesto:{' '}
+                  <span className="font-black text-[#fa0101]">
+                    ${pagoInicialNum.toLocaleString('en-US')} USD
+                  </span>
+                </p>
+                <p className="text-xs sm:text-sm text-slate-600">
+                  <span className="font-bold text-slate-800">Condiciones:</span>{' '}
+                  {condicionesCotizacion}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void handleVistaPreviaPDF()}
+                  disabled={procesandoPDF !== null}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#00006a] hover:bg-[#00004d] text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <span>{procesandoPDF === 'preview' ? 'Abriendo...' : 'Vista previa PDF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDescargarPDF()}
+                  disabled={procesandoPDF !== null}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#00006a]/5 text-[#00006a] border border-[#00006a]/30 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <span>{procesandoPDF === 'descarga' ? 'Descargando...' : 'Descargar PDF'}</span>
+                </button>
+
+                {linkWhatsAppCotizacion && (
+                  <a
+                    href={linkWhatsAppCotizacion}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                  >
+                    <span>Abrir WhatsApp</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

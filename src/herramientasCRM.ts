@@ -12,6 +12,20 @@ export interface DatosCotizacionPDF {
   asesor?: string | null;
 }
 
+/**
+ * Elimina emojis y caracteres fuera de Latin-1 que corrompen la tipografía en jsPDF,
+ * conservando acentos, eñes y signos en español.
+ */
+export function limpiarTextoPDF(texto?: string | null): string {
+  if (!texto) return '';
+  return texto
+    .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/[\u2600-\u27BF\uFE0F\u200D]/g, '')
+    .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 export function generarEnlaceWhatsApp(
   telefono?: string | null,
   mensaje?: string,
@@ -21,7 +35,6 @@ export function generarEnlaceWhatsApp(
   let digitos = telefono.replace(/\D/g, '');
   if (!digitos) return null;
 
-  // Si solo tiene 10 dígitos y el cliente es de México, agregamos lada 52
   if (digitos.length === 10 && nacionalidad?.toLowerCase().includes('mex')) {
     digitos = `52${digitos}`;
   }
@@ -54,13 +67,30 @@ function formatoUSD(monto: number): string {
   })} USD`;
 }
 
-export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise<void> {
+async function construirDocumentoPDF(
+  datos: DatosCotizacionPDF
+): Promise<{ doc: jsPDF; nombreArchivo: string }> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const ancho = doc.internal.pageSize.getWidth();
-  const margen = 14;
+  const altoPagina = doc.internal.pageSize.getHeight();
+  const margen = 15;
   const anchoUtil = ancho - margen * 2;
 
-  const numPersonas = Math.max(1, datos.personasIncluidas.length);
+  const clienteLimpio = limpiarTextoPDF(datos.nombreCliente) || 'Cliente ACF';
+  const servicioLimpio = limpiarTextoPDF(datos.servicio) || 'Asesoría Migratoria';
+  const referenciaLimpia = limpiarTextoPDF(datos.idReferencia) || 'ACF-001';
+  const telefonoLimpio = limpiarTextoPDF(datos.telefono) || 'S/N';
+  const asesorLimpio = limpiarTextoPDF(datos.asesor) || 'Equipo Amor Cruzando Fronteras';
+  const condicionesLimpias =
+    limpiarTextoPDF(datos.condiciones) ||
+    'Sujeto a confirmación de documentos e inicio de trámite.';
+
+  const personasLimpias = datos.personasIncluidas
+    .map((p) => limpiarTextoPDF(p))
+    .filter(Boolean);
+  const listaPersonas = personasLimpias.length > 0 ? personasLimpias : [clienteLimpio];
+
+  const numPersonas = listaPersonas.length;
   const totalUSD = datos.precioPorPersona * numPersonas;
   const fechaHoy = new Date().toLocaleDateString('es-MX', {
     day: '2-digit',
@@ -68,32 +98,45 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
     year: 'numeric',
   });
 
-  // Franja superior azul marino
+  // 1. Franja superior azul marino corporativo (#00006a)
   doc.setFillColor(0, 0, 106);
   doc.rect(0, 0, ancho, 6, 'F');
 
-  // Logo + Identidad ACF
+  // 2. Encabezado con logo e identidad de Amor Cruzando Fronteras
   const logoBase64 = await cargarLogoBase64('/Feliz_ACF.jpeg');
   if (logoBase64) {
     doc.addImage(logoBase64, 'JPEG', margen, 11, 22, 22);
   }
 
-  const inicioTextoHeader = logoBase64 ? margen + 27 : margen;
+  const xMarca = logoBase64 ? margen + 26 : margen;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(250, 1, 1);
-  doc.text('AMOR', inicioTextoHeader, 20);
+  doc.text('AMOR', xMarca, 19.5);
 
-  doc.setFontSize(13);
+  doc.setFontSize(12.5);
   doc.setTextColor(0, 0, 106);
-  doc.text('CRUZANDO FRONTERAS', inicioTextoHeader, 26.5);
+  doc.text('CRUZANDO FRONTERAS', xMarca, 25.8);
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Uniendo familias más allá de las fronteras', inicioTextoHeader, 31.5);
+  doc.text('Uniendo familias más allá de las fronteras', xMarca, 30.8);
 
-  // Banner principal azul marino
+  // Etiqueta corporativa derecha
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('PROPUESTA COMERCIAL', ancho - margen, 17, { align: 'right' });
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 106);
+  doc.text(referenciaLimpia, ancho - margen, 22.5, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Emitida: ${fechaHoy}`, ancho - margen, 28, { align: 'right' });
+
+  // 3. Banner principal azul marino
   let y = 39;
   doc.setFillColor(0, 0, 106);
   doc.roundedRect(margen, y, anchoUtil, 11, 2.5, 2.5, 'F');
@@ -102,34 +145,57 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
   doc.setTextColor(255, 255, 255);
   doc.text('COTIZACIÓN DE SERVICIOS', ancho / 2, y + 7.2, { align: 'center' });
 
-  // Bloque de datos del cliente
+  // 4. Bloque de datos del cliente (alto 100% dinámico, cero encimes)
   y += 16;
-  doc.setFillColor(241, 245, 255);
-  doc.roundedRect(margen, y, anchoUtil, 30, 3, 3, 'F');
-
-  const colDerecha = margen + anchoUtil * 0.56;
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(0, 0, 106);
-  doc.text('Cliente:', margen + 5, y + 7);
-  doc.text('Servicio:', margen + 5, y + 19);
-  doc.text('Fecha:', colDerecha, y + 7);
-  doc.text('Referencia:', colDerecha, y + 19);
+  const colIzqX = margen + 5;
+  const anchoColIzq = 104;
+  const colDerX = margen + 118;
+  const anchoColDer = anchoUtil - 123;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(30, 41, 59);
-  doc.text(datos.nombreCliente || 'Cliente ACF', margen + 5, y + 12.5, {
-    maxWidth: anchoUtil * 0.48,
-  });
-  doc.text(datos.servicio || 'Asesoría Migratoria', margen + 5, y + 24.5, {
-    maxWidth: anchoUtil * 0.48,
-  });
-  doc.text(fechaHoy, colDerecha, y + 12.5);
-  doc.text(datos.idReferencia, colDerecha, y + 24.5);
+  doc.setFontSize(9.5);
+  const lineasCliente = doc.splitTextToSize(clienteLimpio, anchoColIzq);
+  const lineasServicio = doc.splitTextToSize(servicioLimpio, anchoColIzq);
+  const lineasRef = doc.splitTextToSize(referenciaLimpia, anchoColDer);
 
-  // Banner rojo: Personas incluidas
-  y += 36;
+  const altoLinea = 4.8;
+  const altoBloqueCliente = Math.max(1, lineasCliente.length) * altoLinea;
+  const altoBloqueServicio = Math.max(1, lineasServicio.length, lineasRef.length) * altoLinea;
+
+  const yFila1Label = y + 6.5;
+  const yFila1Valor = yFila1Label + 4.8;
+  const yFila2Label = yFila1Valor + altoBloqueCliente + 4;
+  const yFila2Valor = yFila2Label + 4.8;
+  const altoCajaDatos = Math.max(32, yFila2Valor + altoBloqueServicio + 4 - y);
+
+  doc.setFillColor(241, 245, 255);
+  doc.setDrawColor(219, 228, 255);
+  doc.roundedRect(margen, y, anchoUtil, altoCajaDatos, 3, 3, 'FD');
+
+  // Divisor sutil entre columna izquierda y derecha
+  doc.setDrawColor(203, 213, 225);
+  doc.line(margen + 112.5, y + 5, margen + 112.5, y + altoCajaDatos - 5);
+
+  // Etiquetas en azul marino
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(0, 0, 106);
+  doc.text('Cliente:', colIzqX, yFila1Label);
+  doc.text('Servicio:', colIzqX, yFila2Label);
+  doc.text('Fecha:', colDerX, yFila1Label);
+  doc.text('Referencia:', colDerX, yFila2Label);
+
+  // Valores
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text(lineasCliente, colIzqX, yFila1Valor);
+  doc.text(lineasServicio, colIzqX, yFila2Valor);
+  doc.text(fechaHoy, colDerX, yFila1Valor);
+  doc.text(lineasRef, colDerX, yFila2Valor);
+
+  // 5. Banner rojo: Personas incluidas
+  y += altoCajaDatos + 8;
   doc.setFillColor(250, 1, 1);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
@@ -141,13 +207,28 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.setTextColor(30, 41, 59);
-  datos.personasIncluidas.forEach((persona, indice) => {
-    doc.text(`${indice + 1}. ${persona}`, margen + 4, y);
-    y += 6.5;
+
+  listaPersonas.forEach((persona, indice) => {
+    const textoPersona = `${indice + 1}. ${persona}`;
+    const lineasPersona = doc.splitTextToSize(textoPersona, anchoUtil - 8);
+
+    if (y + lineasPersona.length * 5.2 > altoPagina - 30) {
+      doc.addPage();
+      y = 20;
+    }
+
+    doc.text(lineasPersona, margen + 4, y);
+    y += lineasPersona.length * 5.2 + 1.5;
   });
 
-  // Banner azul: Resumen de cotización
-  y += 4;
+  // Salto seguro antes del resumen si queda poco espacio
+  if (y > altoPagina - 105) {
+    doc.addPage();
+    y = 20;
+  }
+
+  // 6. Banner azul: Resumen de cotización
+  y += 3;
   doc.setFillColor(0, 0, 106);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
@@ -155,58 +236,60 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
   doc.setTextColor(255, 255, 255);
   doc.text('RESUMEN DE COTIZACIÓN', margen + 4, y + 5.7);
 
-  y += 13;
+  y += 12.5;
   doc.setFillColor(241, 245, 255);
-  doc.roundedRect(margen, y, anchoUtil, 28, 3, 3, 'F');
+  doc.setDrawColor(219, 228, 255);
+  doc.roundedRect(margen, y, anchoUtil, 30, 3, 3, 'FD');
 
   // Columna izquierda del resumen
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Precio por persona', margen + 5, y + 7.5);
+  doc.text('Precio por persona', margen + 5, y + 8);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(13.5);
   doc.setTextColor(0, 0, 106);
-  doc.text(formatoUSD(datos.precioPorPersona), margen + 5, y + 15);
+  doc.text(formatoUSD(datos.precioPorPersona), margen + 5, y + 16);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(51, 65, 85);
-  doc.text(`Personas incluidas: ${numPersonas}`, margen + 5, y + 22.5);
+  doc.text(`Personas incluidas: ${numPersonas}`, margen + 5, y + 23.5);
 
   // Caja derecha resaltada del total
-  const cajaTotalX = margen + anchoUtil * 0.5;
-  const cajaTotalW = anchoUtil * 0.47;
+  const cajaTotalX = margen + anchoUtil * 0.49;
+  const cajaTotalW = anchoUtil * 0.48;
   doc.setFillColor(254, 242, 242);
-  doc.roundedRect(cajaTotalX, y + 4, cajaTotalW, 20, 2.5, 2.5, 'F');
+  doc.setDrawColor(254, 202, 202);
+  doc.roundedRect(cajaTotalX, y + 4.5, cajaTotalW, 21, 2.5, 2.5, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(220, 38, 38);
-  doc.text('TOTAL DE SERVICIOS', cajaTotalX + 5, y + 10.5);
+  doc.text('TOTAL DE SERVICIOS', cajaTotalX + 5, y + 11);
 
-  doc.setFontSize(15);
+  doc.setFontSize(15.5);
   doc.setTextColor(250, 1, 1);
-  doc.text(formatoUSD(totalUSD), cajaTotalX + 5, y + 19.5);
+  doc.text(formatoUSD(totalUSD), cajaTotalX + 5, y + 20.5);
 
-  // Pago inicial propuesto
-  y += 35;
-  const anchoMitad = anchoUtil * 0.58;
+  // 7. Pago inicial propuesto
+  y += 38;
+  const anchoPagoInicial = anchoUtil * 0.56;
   doc.setFillColor(250, 1, 1);
-  doc.roundedRect(margen, y, anchoMitad, 8.5, 2, 2, 'F');
+  doc.roundedRect(margen, y, anchoPagoInicial, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(255, 255, 255);
   doc.text('PAGO INICIAL PROPUESTO', margen + 4, y + 5.7);
 
-  y += 16;
+  y += 16.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
+  doc.setFontSize(15);
   doc.setTextColor(0, 0, 106);
   doc.text(formatoUSD(datos.pagoInicial), margen + 4, y);
 
-  // Condiciones
+  // 8. Condiciones y observaciones (ancho completo para lectura limpia)
   y += 10;
   doc.setFillColor(0, 0, 106);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
@@ -215,36 +298,71 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
   doc.setTextColor(255, 255, 255);
   doc.text('CONDICIONES Y OBSERVACIONES', margen + 4, y + 5.7);
 
-  y += 14;
+  y += 13;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
-  const textoCondiciones =
-    datos.condiciones.trim() || 'Sujeto a confirmación de documentos e inicio de trámite.';
-  const lineasCondiciones = doc.splitTextToSize(textoCondiciones, anchoUtil - 8);
-  doc.text(lineasCondiciones, margen + 4, y);
+  const lineasCondiciones = doc.splitTextToSize(condicionesLimpias, anchoUtil - 10);
+  const altoCondiciones = Math.max(14, lineasCondiciones.length * 5 + 8);
 
-  // Pie de página
-  const altoPagina = doc.internal.pageSize.getHeight();
+  doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.line(margen, altoPagina - 18, ancho - margen, altoPagina - 18);
+  doc.roundedRect(margen, y, anchoUtil, altoCondiciones, 2.5, 2.5, 'FD');
+  doc.text(lineasCondiciones, margen + 5, y + 6.5);
 
+  // 9. Pie de página corporativo
+  doc.setDrawColor(226, 232, 240);
+  doc.line(margen, altoPagina - 20, ancho - margen, altoPagina - 20);
+
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    `Asesor: ${datos.asesor || 'Equipo Amor Cruzando Fronteras'}   •   WhatsApp Cliente: ${datos.telefono || 'S/N'}`,
-    margen,
-    altoPagina - 12
-  );
-  doc.text('Amor Cruzando Fronteras • Documento informativo de cotización', ancho - margen, altoPagina - 12, {
-    align: 'right',
-  });
+  doc.setTextColor(0, 0, 106);
+  doc.text(`Asesor: ${asesorLimpio}`, margen, altoPagina - 14.5);
 
-  const nombreArchivo = (datos.nombreCliente || 'Cliente')
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(100, 116, 139);
+  doc.text(`WhatsApp del cliente: ${telefonoLimpio}`, margen, altoPagina - 10);
+  doc.text(
+    'Amor Cruzando Fronteras • Documento informativo de cotización',
+    ancho - margen,
+    altoPagina - 12,
+    { align: 'right' }
+  );
+
+  // Franja inferior roja sutil
+  doc.setFillColor(250, 1, 1);
+  doc.rect(0, altoPagina - 3, ancho, 3, 'F');
+
+  const nombreSeguro = clienteLimpio
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
+    .replace(/^_|_$/g, '')
+    .slice(0, 40);
 
-  doc.save(`Cotizacion_ACF_${nombreArchivo}.pdf`);
+  return {
+    doc,
+    nombreArchivo: `Cotizacion_ACF_${nombreSeguro || 'Cliente'}.pdf`,
+  };
+}
+
+export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise<void> {
+  const { doc, nombreArchivo } = await construirDocumentoPDF(datos);
+  doc.save(nombreArchivo);
+}
+
+export async function abrirVistaPreviaPDF(datos: DatosCotizacionPDF): Promise<void> {
+  // Abrir pestaña antes del await evita bloqueos de ventanas emergentes en Chrome y Safari móvil
+  const ventana = window.open('', '_blank');
+  const { doc, nombreArchivo } = await construirDocumentoPDF(datos);
+  const blob = doc.output('blob');
+  const url = URL.createObjectURL(blob);
+
+  if (ventana) {
+    ventana.location.href = url;
+  } else {
+    doc.save(nombreArchivo);
+  }
+
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
