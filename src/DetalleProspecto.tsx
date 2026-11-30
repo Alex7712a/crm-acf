@@ -27,6 +27,11 @@ interface FamiliarParseado {
   esFallback?: boolean;
 }
 
+interface CotizacionIndividual {
+  servicio: string;
+  precio: string;
+}
+
 interface Props {
   prospecto: ProspectoEditable;
   nombreAsesor?: string;
@@ -57,7 +62,7 @@ const ETIQUETAS_ETAPA: Record<string, string> = {
   'Contactos / Informes': '1. Contactos / Informes',
   Asesoria: '2. Asesoría / Documentos',
   'Asesoría / Documentos': '2. Asesoría / Documentos',
-  Primer_Pago: '3. Prospectos (Primer Pago)',
+  Primer_Pago: '3. Clientes (Primer Pago)',
   Seguimiento: '4. Seguimiento General',
   Cita_Cierre: '5. Cita de Cierre',
   Finalizado: '6. Finalizado',
@@ -78,6 +83,14 @@ function obtenerMensajeError(error: unknown): string {
     return String((error as { message: unknown }).message);
   }
   return 'Error desconocido';
+}
+
+function esClienteActivo(estadoActual?: string | null, pagoActual?: string | null): boolean {
+  return (
+    ETAPAS_CON_PAGO.includes(estadoActual || '') ||
+    pagoActual === 'Abono_Inicial' ||
+    pagoActual === 'Liquidado'
+  );
 }
 
 function parsearFamiliar(
@@ -184,6 +197,9 @@ export default function DetalleProspecto({
   );
   const [beneficiariosSeleccionados, setBeneficiariosSeleccionados] = useState<string[]>([]);
   const [precioPorPersona, setPrecioPorPersona] = useState('600');
+  const [cotizacionesPorPersona, setCotizacionesPorPersona] = useState<
+    Record<string, CotizacionIndividual>
+  >({});
   const [pagoInicial, setPagoInicial] = useState('300');
   const [condicionesCotizacion, setCondicionesCotizacion] = useState(
     'Pago en 2 partes: anticipo al iniciar y liquidación antes de la cita.'
@@ -242,17 +258,25 @@ export default function DetalleProspecto({
     const fallbackPais = prospecto.familiar_pais || prospecto.nacionalidad || 'México';
     const fallbackEstado = prospecto.familiar_estado || 'Sin especificar';
     const fallbackTramite = prospecto.tipo_tramite || 'Visa de Turista';
-    const listaInicial = (prospecto.familiar_nombre || '')
+    const parseadosInicial = (prospecto.familiar_nombre || '')
       .split(/\n|,|;/)
       .map((f) => f.trim())
       .filter((f) => f && f !== '-')
-      .map(
-        (raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite).etiquetaCorta
-      );
+      .map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite));
 
+    const listaInicial = parseadosInicial.map((p) => p.etiquetaCorta);
     setBeneficiariosSeleccionados(
       listaInicial.length > 0 ? listaInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
     );
+
+    const mapaInicial: Record<string, CotizacionIndividual> = {};
+    parseadosInicial.forEach((p) => {
+      mapaInicial[p.etiquetaCorta] = {
+        servicio: p.tramite || fallbackTramite,
+        precio: '600',
+      };
+    });
+    setCotizacionesPorPersona(mapaInicial);
 
     void cargarBitacora(prospecto.id);
   }, [prospecto]);
@@ -286,6 +310,7 @@ export default function DetalleProspecto({
 
   const opcionesBeneficiarios = familiaresParseados.map((f) => f.etiquetaCorta);
 
+  const esCliente = esClienteActivo(datosLocales.estado, datosLocales.estatus_pago);
   const esFinalizado = estado === 'Finalizado';
   const esDenegado = esFinalizado && resultadoTramite === 'Denegado';
   const faltaResultadoFinal = esFinalizado && resultadoTramite === 'En_Proceso';
@@ -302,20 +327,74 @@ export default function DetalleProspecto({
     datosLocales.nacionalidad
   );
 
-  const personasParaPDF =
+  const personasSeleccionadas =
     beneficiariosSeleccionados.length > 0 ? beneficiariosSeleccionados : opcionesBeneficiarios;
+
+  const obtenerCotizacionIndividual = (etiqueta: string): CotizacionIndividual => {
+    const guardado = cotizacionesPorPersona[etiqueta];
+    if (guardado) return guardado;
+    const familiar = familiaresParseados.find((f) => f.etiquetaCorta === etiqueta);
+    return {
+      servicio: familiar?.tramite || servicioCotizacion || 'Visa de Turista',
+      precio: precioPorPersona || '600',
+    };
+  };
+
+  const actualizarCotizacionIndividual = (
+    etiqueta: string,
+    campo: 'servicio' | 'precio',
+    valor: string
+  ) => {
+    setCotizacionesPorPersona((prev) => ({
+      ...prev,
+      [etiqueta]: {
+        ...obtenerCotizacionIndividual(etiqueta),
+        [campo]: valor,
+      },
+    }));
+  };
+
   const precioNum = Math.max(0, Number(precioPorPersona) || 0);
   const pagoInicialNum = Math.max(0, Number(pagoInicial) || 0);
-  const totalUSD = precioNum * personasParaPDF.length;
+
+  const totalUSD =
+    tipoCotizacion === 'varios'
+      ? personasSeleccionadas.reduce((acum, etiqueta) => {
+          const item = obtenerCotizacionIndividual(etiqueta);
+          return acum + Math.max(0, Number(item.precio) || 0);
+        }, 0)
+      : precioNum * personasSeleccionadas.length;
+
+  const personasParaPDF =
+    tipoCotizacion === 'varios'
+      ? personasSeleccionadas.map((etiqueta) => {
+          const item = obtenerCotizacionIndividual(etiqueta);
+          const monto = Math.max(0, Number(item.precio) || 0);
+          return `${etiqueta} — ${item.servicio} ($${monto.toLocaleString('en-US')} USD)`;
+        })
+      : personasSeleccionadas;
+
+  const servicioResumen =
+    tipoCotizacion === 'varios'
+      ? 'Cotización personalizada por beneficiario'
+      : servicioCotizacion;
+
+  const precioBasePDF =
+    tipoCotizacion === 'varios'
+      ? personasSeleccionadas.length > 0
+        ? totalUSD / personasSeleccionadas.length
+        : 0
+      : precioNum;
+
   const referenciaPDF = `ACF-${datosLocales.id.slice(0, 6).toUpperCase()}`;
 
   const datosPDF = {
     idReferencia: referenciaPDF,
     nombreCliente: datosLocales.nombre_cliente,
     telefono: datosLocales.telefono,
-    servicio: servicioCotizacion,
+    servicio: servicioResumen,
     personasIncluidas: personasParaPDF,
-    precioPorPersona: precioNum,
+    precioPorPersona: precioBasePDF,
     pagoInicial: pagoInicialNum,
     condiciones: condicionesCotizacion,
     asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Amor Cruzando Fronteras',
@@ -329,7 +408,7 @@ export default function DetalleProspecto({
   const linkWhatsAppCotizacion = generarEnlaceWhatsApp(
     datosLocales.telefono,
     `👋 Hola, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
-      `Hemos preparado su cotización correspondiente al servicio de *${servicioCotizacion}.* 👥\n\n` +
+      `Hemos preparado su cotización correspondiente al servicio de *${servicioResumen}.* 👥\n\n` +
       `💰 *Total de servicios:* $${totalFormateado} USD\n\n` +
       `📄 *Referencia:* ${referenciaPDF}\n\n` +
       `📎 Enseguida le compartiremos el documento PDF con todos los detalles de su cotización.\n\n` +
@@ -542,6 +621,13 @@ export default function DetalleProspecto({
         const filtrados = prev.filter((item) => !item.includes('(Para sí mismo)'));
         return filtrados.includes(etiquetaCorta) ? filtrados : [...filtrados, etiquetaCorta];
       });
+      setCotizacionesPorPersona((prev) => ({
+        ...prev,
+        [etiquetaCorta]: {
+          servicio: nuevoTramiteFamiliar,
+          precio: precioPorPersona || '600',
+        },
+      }));
 
       setNuevoParentesco('Mamá');
       setNuevoNombreFamiliar('');
@@ -689,7 +775,7 @@ export default function DetalleProspecto({
             )}
           </div>
 
-          {/* Nombre del cliente */}
+          {/* Nombre del titular + insignia automática Prospecto / Cliente */}
           <div className="flex items-start sm:items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
@@ -697,9 +783,20 @@ export default function DetalleProspecto({
               </svg>
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight break-words">
-                {datosLocales.nombre_cliente}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight break-words">
+                  {datosLocales.nombre_cliente}
+                </h2>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wide ${
+                    esCliente
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-[#00006a]/10 text-[#00006a] border border-[#00006a]/20'
+                  }`}
+                >
+                  {esCliente ? 'Cliente' : 'Prospecto'}
+                </span>
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 {datosLocales.tipo_tramite || 'Asesoría Migratoria'} •{' '}
                 {datosLocales.telefono || 'Sin WhatsApp registrado'}
@@ -744,7 +841,7 @@ export default function DetalleProspecto({
             <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-[#00006a]">
-                  Resumen del prospecto
+                  Resumen del {esCliente ? 'cliente' : 'prospecto'}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                   Información general y situación comercial del expediente.
@@ -940,7 +1037,7 @@ export default function DetalleProspecto({
                     <option value="En Pausa / Agenda">En Pausa / Agenda</option>
                     <option value="Nuevos">1. Contactos / Informes</option>
                     <option value="Asesoria">2. Asesoría / Documentos</option>
-                    <option value="Primer_Pago">3. Primer Pago</option>
+                    <option value="Primer_Pago">3. Clientes (Primer Pago)</option>
                     <option value="Seguimiento">4. Seguimiento General</option>
                     <option value="Cita_Cierre">5. Cita de Cierre</option>
                     <option value="Finalizado">6. Finalizado (Archivar)</option>
@@ -1117,7 +1214,7 @@ export default function DetalleProspecto({
                 </div>
               ) : (
                 <p className="text-xs sm:text-sm text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4">
-                  No hay un seguimiento futuro agendado para este prospecto todavía.
+                  No hay un seguimiento futuro agendado para este expediente todavía.
                 </p>
               )}
             </div>
@@ -1374,7 +1471,7 @@ export default function DetalleProspecto({
               <div>
                 <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Consulta las llamadas, mensajes, asesorías y acuerdos registrados con este prospecto.
+                  Consulta las llamadas, mensajes, asesorías y acuerdos registrados con este expediente.
                 </p>
               </div>
 
@@ -1513,7 +1610,7 @@ export default function DetalleProspecto({
               <div>
                 <h4 className="text-base font-black text-slate-900">Información del servicio</h4>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Estos datos se recuperan automáticamente del registro del prospecto.
+                  Estos datos se recuperan automáticamente del registro del expediente.
                 </p>
               </div>
 
@@ -1521,7 +1618,7 @@ export default function DetalleProspecto({
                 <div>
                   <p className="text-sm font-black text-[#00006a]">Tipo de cotización</p>
                   <p className="text-xs text-slate-500">
-                    Selecciona cómo deseas cotizar los servicios.
+                    Elige si todos llevan el mismo precio/servicio o si cada beneficiario tiene su propio monto.
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1552,44 +1649,121 @@ export default function DetalleProspecto({
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <div className="space-y-3">
-                  <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
-                    Servicio solicitado
-                  </label>
-                  <input
-                    type="text"
-                    value={servicioCotizacion}
-                    onChange={(e) => setServicioCotizacion(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
-                  />
+                  {tipoCotizacion === 'unico' ? (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                          Servicio solicitado
+                        </label>
+                        <input
+                          type="text"
+                          value={servicioCotizacion}
+                          onChange={(e) => setServicioCotizacion(e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                        />
+                      </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Precio por persona (USD)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="10"
-                        value={precioPorPersona}
-                        onChange={(e) => setPrecioPorPersona(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#00006a]"
-                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-600 mb-1">
+                            Precio por persona (USD)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10"
+                            value={precioPorPersona}
+                            onChange={(e) => setPrecioPorPersona(e.target.value)}
+                            className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#00006a]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-600 mb-1">
+                            Pago inicial (USD)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10"
+                            value={pagoInicial}
+                            onChange={(e) => setPagoInicial(e.target.value)}
+                            className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-xs font-bold text-slate-600 uppercase tracking-wide">
+                        Servicio y precio individual por beneficiario
+                      </p>
+                      <div className="space-y-2.5">
+                        {personasSeleccionadas.map((etiqueta) => {
+                          const item = obtenerCotizacionIndividual(etiqueta);
+                          return (
+                            <div
+                              key={etiqueta}
+                              className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2"
+                            >
+                              <p className="text-xs font-black text-[#00006a]">{etiqueta}</p>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <div className="sm:col-span-2">
+                                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                                    Servicio
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={item.servicio}
+                                    onChange={(e) =>
+                                      actualizarCotizacionIndividual(
+                                        etiqueta,
+                                        'servicio',
+                                        e.target.value
+                                      )
+                                    }
+                                    className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                                    Precio (USD)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="10"
+                                    value={item.precio}
+                                    onChange={(e) =>
+                                      actualizarCotizacionIndividual(
+                                        etiqueta,
+                                        'precio',
+                                        e.target.value
+                                      )
+                                    }
+                                    className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-black text-[#00006a]"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">
+                          Pago inicial total (USD)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="10"
+                          value={pagoInicial}
+                          onChange={(e) => setPagoInicial(e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Pago inicial (USD)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="10"
-                        value={pagoInicial}
-                        onChange={(e) => setPagoInicial(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -1647,7 +1821,7 @@ export default function DetalleProspecto({
                     })}
                   </div>
                   <p className="text-xs font-bold text-[#00006a] pt-1">
-                    {personasParaPDF.length} beneficiario(s) incluido(s) en la propuesta.
+                    {personasSeleccionadas.length} beneficiario(s) incluido(s) en la propuesta.
                   </p>
                 </div>
               </div>
@@ -1657,7 +1831,7 @@ export default function DetalleProspecto({
             <div className="bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-base font-black text-[#00006a]">{servicioCotizacion}</h4>
+                  <h4 className="text-base font-black text-[#00006a]">{servicioResumen}</h4>
                   <span className="bg-white border border-[#00006a]/20 text-[#00006a] px-2.5 py-0.5 rounded-full text-[11px] font-bold">
                     Ref. {referenciaPDF}
                   </span>
@@ -1670,7 +1844,7 @@ export default function DetalleProspecto({
               <div className="space-y-1">
                 <p className="text-xs text-slate-600 font-semibold">
                   Personas incluidas:{' '}
-                  <span className="font-bold text-slate-900">{personasParaPDF.length}</span>
+                  <span className="font-bold text-slate-900">{personasSeleccionadas.length}</span>
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-[#00006a]">
                   ${totalUSD.toLocaleString('en-US')} USD
