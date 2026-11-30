@@ -3,11 +3,14 @@ import { supabase } from './supabase';
 import NuevoProspectoModal from './NuevoProspectoModal';
 import { type ProspectoEditable } from './EditarEstadoModal';
 import DetalleProspecto from './DetalleProspecto';
-import HistorialExcel from './HistorialExcel';
 import { generarEnlaceWhatsApp } from './herramientasCRM';
 
 interface TableroKanbanProps {
   nombreAsesor?: string;
+}
+
+interface ProspectoConDuenio extends ProspectoEditable {
+  vendedor_id?: string | null;
 }
 
 interface ActividadFecha {
@@ -70,15 +73,18 @@ function obtenerEtiquetaEtapa(estado?: string | null): string {
 }
 
 export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
-  const [prospectos, setProspectos] = useState<ProspectoEditable[]>([]);
+  const [prospectos, setProspectos] = useState<ProspectoConDuenio[]>([]);
   const [fechasSeguimiento, setFechasSeguimiento] = useState<Record<string, string>>({});
   const [cargando, setCargando] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [prospectoSeleccionado, setProspectoSeleccionado] = useState<ProspectoEditable | null>(null);
+  const [prospectoSeleccionado, setProspectoSeleccionado] = useState<ProspectoConDuenio | null>(
+    null
+  );
   const [rolUsuario, setRolUsuario] = useState<string | null>(null);
+  const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
 
-  const [vistaActual, setVistaActual] = useState<'lista' | 'historial'>('lista');
-  const [modoVisual, setModoVisual] = useState<'tarjetas' | 'kanban'>('tarjetas');
+  const [alcanceVista, setAlcanceVista] = useState<'mios' | 'todos'>('mios');
+  const [modoVisual, setModoVisual] = useState<'tarjetas' | 'seguimiento'>('tarjetas');
   const [busqueda, setBusqueda] = useState('');
   const [filtroSeguimiento, setFiltroSeguimiento] = useState<
     'todos' | 'vencidos' | 'hoy' | 'proximos'
@@ -91,17 +97,33 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (session) {
+
+      const uid = session?.user?.id || null;
+      setUsuarioActualId(uid);
+
+      let rolDetectado: string | null = null;
+      if (uid) {
         const { data: perfil } = await supabase
           .from('perfiles')
           .select('rol')
-          .eq('id', session.user.id)
-          .single();
-        if (perfil) setRolUsuario(perfil.rol);
+          .eq('id', uid)
+          .maybeSingle();
+        rolDetectado = perfil?.rol || 'vendedor';
+        setRolUsuario(rolDetectado);
+      }
+
+      // Los vendedores solo consultan sus propios prospectos; el admin puede alternar entre propios y equipo
+      let consultaProspectos = supabase
+        .from('prospectos')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (rolDetectado !== 'admin' && uid) {
+        consultaProspectos = consultaProspectos.eq('vendedor_id', uid);
       }
 
       const [resProspectos, resActividades] = await Promise.all([
-        supabase.from('prospectos').select('*').order('created_at', { ascending: false }),
+        consultaProspectos,
         supabase
           .from('actividades')
           .select('prospecto_id, proximo_recontacto')
@@ -111,7 +133,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
       if (resProspectos.error) throw resProspectos.error;
       if (resProspectos.data) {
-        const lista = resProspectos.data as ProspectoEditable[];
+        const lista = resProspectos.data as ProspectoConDuenio[];
         setProspectos(lista);
         setProspectoSeleccionado((actual) =>
           actual ? lista.find((item) => item.id === actual.id) || null : null
@@ -158,10 +180,17 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
   const hoyISO = obtenerHoyLocalISO();
 
-  const prospectosActivos = prospectos.filter(
+  const prospectosActivosBase = prospectos.filter(
     (p) => p.estado !== 'Finalizado' && p.estado !== 'No_Interesado'
   );
-  const totalFinalizados = prospectos.filter((p) => p.estado === 'Finalizado').length;
+
+  const countMios = prospectosActivosBase.filter((p) => p.vendedor_id === usuarioActualId).length;
+  const countEquipo = prospectosActivosBase.length;
+
+  const prospectosActivos =
+    rolUsuario === 'admin' && alcanceVista === 'todos'
+      ? prospectosActivosBase
+      : prospectosActivosBase.filter((p) => p.vendedor_id === usuarioActualId);
 
   const clasificarSeguimiento = (id: string): 'vencidos' | 'hoy' | 'proximos' | null => {
     const fecha = fechasSeguimiento[id];
@@ -189,7 +218,8 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       (p.nombre_cliente || '').toLowerCase().includes(termino) ||
       (p.telefono || '').toLowerCase().includes(termino) ||
       (p.tipo_tramite || '').toLowerCase().includes(termino) ||
-      (p.nacionalidad || '').toLowerCase().includes(termino)
+      (p.nacionalidad || '').toLowerCase().includes(termino) ||
+      (p.vendedor_nombre || '').toLowerCase().includes(termino)
     );
   });
 
@@ -199,10 +229,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#00006a]"></div>
       </div>
     );
-  }
-
-  if (vistaActual === 'historial') {
-    return <HistorialExcel onVolver={() => setVistaActual('lista')} />;
   }
 
   if (prospectoSeleccionado) {
@@ -219,7 +245,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   return (
     <div className="p-3 sm:p-6 flex flex-col min-h-full bg-[#f8fafc] max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5">
       {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
             Prospectos y Ventas
@@ -230,7 +256,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Selector Tarjetas / Kanban */}
+          {/* Selector Tarjetas / Seguimiento */}
           <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 shadow-2xs">
             <button
               type="button"
@@ -245,24 +271,16 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             </button>
             <button
               type="button"
-              onClick={() => setModoVisual('kanban')}
+              onClick={() => setModoVisual('seguimiento')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                modoVisual === 'kanban'
+                modoVisual === 'seguimiento'
                   ? 'bg-[#00006a] text-white'
                   : 'text-slate-600 hover:text-[#00006a]'
               }`}
             >
-              Kanban
+              Seguimiento
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setVistaActual('historial')}
-            className="hidden sm:inline-flex items-center bg-white text-[#00006a] px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 hover:border-[#00006a]/40 transition-colors cursor-pointer"
-          >
-            Historial ({totalFinalizados})
-          </button>
 
           <button
             type="button"
@@ -276,22 +294,54 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
       {/* Contenedor blanco principal */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-6 space-y-4 sm:space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base sm:text-lg font-black text-slate-900">
-            Registro de prospectos ({prospectosFiltrados.length})
-          </h3>
-          {filtroSeguimiento !== 'todos' && (
-            <button
-              type="button"
-              onClick={() => setFiltroSeguimiento('todos')}
-              className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
-            >
-              Mostrar todos los activos
-            </button>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="text-base sm:text-lg font-black text-slate-900">
+              {rolUsuario === 'admin' && alcanceVista === 'todos'
+                ? `Prospectos del equipo (${prospectosFiltrados.length})`
+                : `Mis prospectos (${prospectosFiltrados.length})`}
+            </h3>
+            {filtroSeguimiento !== 'todos' && (
+              <button
+                type="button"
+                onClick={() => setFiltroSeguimiento('todos')}
+                className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
+              >
+                Mostrar todos los activos
+              </button>
+            )}
+          </div>
+
+          {/* Selector exclusivo de Administrador: Mis prospectos / Todo el equipo */}
+          {rolUsuario === 'admin' && (
+            <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setAlcanceVista('mios')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  alcanceVista === 'mios'
+                    ? 'bg-[#00006a] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-[#00006a]'
+                }`}
+              >
+                Mis prospectos ({countMios})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAlcanceVista('todos')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  alcanceVista === 'todos'
+                    ? 'bg-[#00006a] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-[#00006a]'
+                }`}
+              >
+                Todo el equipo ({countEquipo})
+              </button>
+            </div>
           )}
         </div>
 
-        {/* 3 Tarjetas KPI compactas (siempre alineadas en móvil y escritorio) */}
+        {/* 3 Tarjetas KPI con subtítulos claros */}
         <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
           <button
             type="button"
@@ -305,6 +355,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             }`}
           >
             <p className="text-[11px] sm:text-sm font-bold text-[#fa0101]">Vencidos</p>
+            <p className="text-[10px] sm:text-xs text-red-700/70 hidden sm:block">
+              Seguimientos atrasados
+            </p>
             <p className="text-xl sm:text-3xl font-black text-[#fa0101] mt-0.5 sm:mt-1">
               {countVencidos}
             </p>
@@ -320,6 +373,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             }`}
           >
             <p className="text-[11px] sm:text-sm font-bold text-emerald-700">Para hoy</p>
+            <p className="text-[10px] sm:text-xs text-emerald-700/70 hidden sm:block">
+              Contactar hoy
+            </p>
             <p className="text-xl sm:text-3xl font-black text-emerald-700 mt-0.5 sm:mt-1">
               {countHoy}
             </p>
@@ -337,6 +393,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             }`}
           >
             <p className="text-[11px] sm:text-sm font-bold text-[#00006a]">Próximos</p>
+            <p className="text-[10px] sm:text-xs text-[#00006a]/70 hidden sm:block">
+              Llamadas programadas
+            </p>
             <p className="text-xl sm:text-3xl font-black text-[#00006a] mt-0.5 sm:mt-1">
               {countProximos}
             </p>
@@ -376,8 +435,10 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         {/* MODO 1: CUADRÍCULA DE TARJETAS */}
         {modoVisual === 'tarjetas' ? (
           prospectosFiltrados.length === 0 ? (
-            <div className="border-2 border-dashed border-slate-200 rounded-2xl py-12 text-center text-sm text-slate-400">
-              No se encontraron prospectos con el filtro actual.
+            <div className="border-2 border-dashed border-slate-200 rounded-2xl py-12 text-center text-sm text-slate-400 px-4">
+              {alcanceVista === 'mios' && !busqueda && filtroSeguimiento === 'todos'
+                ? 'Aún no tienes prospectos registrados. Presiona "+ Nuevo prospecto" para agregar el primero.'
+                : 'No se encontraron prospectos con el filtro actual.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3.5 sm:gap-4">
@@ -475,6 +536,14 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                               : 'Pendiente'}
                           </span>
                         </p>
+                        {rolUsuario === 'admin' && alcanceVista === 'todos' && (
+                          <p className="flex items-start gap-2">
+                            <span className="font-bold text-slate-400 shrink-0">Asesor:</span>
+                            <span className="font-semibold text-slate-600 truncate">
+                              {prospecto.vendedor_nombre || 'Equipo ACF'}
+                            </span>
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -500,7 +569,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             </div>
           )
         ) : (
-          /* MODO 2: TABLERO KANBAN */
+          /* MODO 2: VISTA DE SEGUIMIENTO POR ETAPAS */
           <div className="space-y-3">
             <div className="flex lg:hidden gap-2 overflow-x-auto pb-1">
               <button
@@ -589,6 +658,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                               <p className="text-[11px] text-slate-500">
                                 {prospecto.tipo_tramite || 'General'}
                               </p>
+                              {rolUsuario === 'admin' && alcanceVista === 'todos' && (
+                                <p className="text-[10px] font-semibold text-slate-400 truncate">
+                                  Asesor: {prospecto.vendedor_nombre || 'Equipo ACF'}
+                                </p>
+                              )}
                               <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                                 {linkWhatsApp ? (
                                   <a

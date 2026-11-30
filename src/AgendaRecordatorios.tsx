@@ -17,6 +17,7 @@ interface ActividadRow {
 }
 
 interface ProspectoConActividades extends ProspectoEditable {
+  vendedor_id?: string | null;
   fecha_agenda?: string | null;
   created_at?: string | null;
   actividades?: ActividadRow[];
@@ -32,7 +33,7 @@ interface ItemAgenda {
   esSugerido: boolean;
 }
 
-const ESTADOS_KANBAN = [
+const ESTADOS_ACTIVOS = [
   'Nuevos',
   'Contactos / Informes',
   'Asesoria',
@@ -82,13 +83,14 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
   const [recordatorios, setRecordatorios] = useState<ItemAgenda[]>([]);
   const [cargando, setCargando] = useState(true);
   const [filtro, setFiltro] = useState<'todos' | CategoriaAgenda>('todos');
+  const [rolUsuario, setRolUsuario] = useState<string | null>(null);
+  const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
+  const [alcanceVista, setAlcanceVista] = useState<'mios' | 'todos'>('mios');
 
-  // Modal de bitácora / registrar resultado
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [prospectoSeleccionado, setProspectoSeleccionado] = useState<ProspectoEditable | null>(null);
   const [iniciandoId, setIniciandoId] = useState<string | null>(null);
 
-  // Reprogramación rápida en línea
   const [reprogramandoId, setReprogramandoId] = useState<string | null>(null);
   const [nuevaFecha, setNuevaFecha] = useState('');
   const [notaReprogramacion, setNotaReprogramacion] = useState('');
@@ -97,9 +99,30 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
   const obtenerAgenda = async () => {
     setCargando(true);
 
-    const { data: prospectos, error } = await supabase
-      .from('prospectos')
-      .select('*, actividades(*)');
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    const uid = session?.user?.id || null;
+    setUsuarioActualId(uid);
+
+    let rolDetectado: string | null = null;
+    if (uid) {
+      const { data: perfil } = await supabase
+        .from('perfiles')
+        .select('rol')
+        .eq('id', uid)
+        .maybeSingle();
+      rolDetectado = perfil?.rol || 'vendedor';
+      setRolUsuario(rolDetectado);
+    }
+
+    let consulta = supabase.from('prospectos').select('*, actividades(*)');
+    if (rolDetectado !== 'admin' && uid) {
+      consulta = consulta.eq('vendedor_id', uid);
+    }
+
+    const { data: prospectos, error } = await consulta;
 
     if (!error && prospectos) {
       const hoyStr = obtenerHoyLocalISO();
@@ -118,7 +141,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
 
         const ultimaActividad = actividadesOrdenadas[0] || null;
 
-        // 1. Trámites finalizados pasan a Completados
         if (p.estado === 'Finalizado') {
           listaAgenda.push({
             prospecto: p,
@@ -130,7 +152,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
           return;
         }
 
-        // 2. Si tuvo un seguimiento programado antes y su última actividad ya lo atendió sin dejar fecha pendiente
         const tuvoProgramadoPrevio = actividadesOrdenadas.some((a) =>
           Boolean(a.proximo_recontacto)
         );
@@ -145,7 +166,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
           return;
         }
 
-        // 3. Seguimiento activo (programado o sugerido a 14 días por inactividad)
         let fechaAgenda = ultimaActividad?.proximo_recontacto || p.fecha_agenda || null;
         let esSugerido = false;
 
@@ -250,7 +270,7 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
     }
   };
 
-  const iniciarEnKanban = async (e: MouseEvent, prospecto: ProspectoConActividades) => {
+  const iniciarEnSeguimiento = async (e: MouseEvent, prospecto: ProspectoConActividades) => {
     e.stopPropagation();
     try {
       setIniciandoId(prospecto.id);
@@ -262,19 +282,29 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
       if (error) throw error;
       onAbrirProspecto(prospecto);
     } catch (error) {
-      console.error('Error al iniciar trámite en Kanban:', error);
-      alert('No se pudo pasar al flujo comercial. Revisa tu conexión con Supabase.');
+      console.error('Error al iniciar trámite en seguimiento:', error);
+      alert('No se pudo activar el seguimiento. Revisa tu conexión con Supabase.');
     } finally {
       setIniciandoId(null);
     }
   };
 
-  const countVencidos = recordatorios.filter((r) => r.categoria === 'vencidos').length;
-  const countHoy = recordatorios.filter((r) => r.categoria === 'hoy').length;
-  const countProximos = recordatorios.filter((r) => r.categoria === 'proximos').length;
-  const countCompletados = recordatorios.filter((r) => r.categoria === 'completados').length;
+  const countMios = recordatorios.filter((r) => r.prospecto.vendedor_id === usuarioActualId).length;
+  const countEquipo = recordatorios.length;
 
-  const recordatoriosFiltrados = recordatorios.filter((item) => {
+  const recordatoriosPorAlcance =
+    rolUsuario === 'admin' && alcanceVista === 'todos'
+      ? recordatorios
+      : recordatorios.filter((r) => r.prospecto.vendedor_id === usuarioActualId);
+
+  const countVencidos = recordatoriosPorAlcance.filter((r) => r.categoria === 'vencidos').length;
+  const countHoy = recordatoriosPorAlcance.filter((r) => r.categoria === 'hoy').length;
+  const countProximos = recordatoriosPorAlcance.filter((r) => r.categoria === 'proximos').length;
+  const countCompletados = recordatoriosPorAlcance.filter(
+    (r) => r.categoria === 'completados'
+  ).length;
+
+  const recordatoriosFiltrados = recordatoriosPorAlcance.filter((item) => {
     if (filtro === 'todos') return true;
     return item.categoria === filtro;
   });
@@ -283,40 +313,69 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
     <div className="p-3 sm:p-6 w-full flex flex-col flex-1 bg-[#f8fafc] max-w-[1500px] mx-auto space-y-5">
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-5">
         {/* Encabezado */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
               Agenda general
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Organiza los seguimientos y actividades comerciales del equipo ACF.
+              Organiza tus seguimientos y actividades comerciales en ACF.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void obtenerAgenda()}
-            disabled={cargando}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-[#00006a] border border-slate-200 hover:border-[#00006a]/40 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <svg
-              className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              viewBox="0 0 24 24"
+          <div className="flex flex-wrap items-center gap-2">
+            {rolUsuario === 'admin' && (
+              <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => setAlcanceVista('mios')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    alcanceVista === 'mios'
+                      ? 'bg-[#00006a] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-[#00006a]'
+                  }`}
+                >
+                  Mis prospectos ({countMios})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAlcanceVista('todos')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    alcanceVista === 'todos'
+                      ? 'bg-[#00006a] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-[#00006a]'
+                  }`}
+                >
+                  Todo el equipo ({countEquipo})
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void obtenerAgenda()}
+              disabled={cargando}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-[#00006a] border border-slate-200 hover:border-[#00006a]/40 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-            <span>{cargando ? 'Actualizando...' : 'Actualizar'}</span>
-          </button>
+              <svg
+                className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              <span>{cargando ? 'Actualizando...' : 'Actualizar'}</span>
+            </button>
+          </div>
         </div>
 
-        {/* 4 Tarjetas KPI con borde izquierdo */}
+        {/* 4 Tarjetas KPI */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <button
             type="button"
@@ -425,7 +484,7 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
           {(
             [
-              { id: 'todos', label: `Todos (${recordatorios.length})` },
+              { id: 'todos', label: `Todos (${recordatoriosPorAlcance.length})` },
               { id: 'vencidos', label: `Vencidos (${countVencidos})` },
               { id: 'hoy', label: `Para hoy (${countHoy})` },
               { id: 'proximos', label: `Próximos (${countProximos})` },
@@ -469,7 +528,7 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
             <div className="space-y-3.5">
               {recordatoriosFiltrados.map((item, idx) => {
                 const p = item.prospecto;
-                const estaEnKanban = ESTADOS_KANBAN.includes(p.estado || '');
+                const estaActivo = ESTADOS_ACTIVOS.includes(p.estado || '');
                 const estaReprogramando = reprogramandoId === p.id;
 
                 const bordeColor =
@@ -501,7 +560,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                     key={p.id || idx}
                     className={`bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 border-l-4 ${bordeColor} shadow-2xs hover:shadow-md transition-all space-y-3.5`}
                   >
-                    {/* Encabezado tarjeta */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="font-black text-base sm:text-lg text-slate-900 break-words">
@@ -510,6 +568,9 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                         <p className="text-xs text-slate-500 mt-0.5">
                           {p.tipo_tramite || 'Trámite general'}
                           {p.estado ? ` • Etapa: ${p.estado}` : ''}
+                          {rolUsuario === 'admin' && alcanceVista === 'todos' && p.vendedor_nombre
+                            ? ` • Asesor: ${p.vendedor_nombre}`
+                            : ''}
                         </p>
                       </div>
 
@@ -520,7 +581,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                       </span>
                     </div>
 
-                    {/* Bloque Próxima acción / Última nota */}
                     <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5 space-y-1">
                       <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
                         {item.categoria === 'completados' ? 'Último registro' : 'Próxima acción'}
@@ -538,7 +598,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                       )}
                     </div>
 
-                    {/* Fecha + WhatsApp */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
@@ -570,7 +629,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                       </span>
                     </div>
 
-                    {/* Acciones */}
                     <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
                       <button
                         type="button"
@@ -590,14 +648,16 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                         </button>
                       )}
 
-                      {!estaEnKanban && item.categoria !== 'completados' ? (
+                      {!estaActivo && item.categoria !== 'completados' ? (
                         <button
                           type="button"
                           disabled={iniciandoId === p.id}
-                          onClick={(e) => void iniciarEnKanban(e, p)}
+                          onClick={(e) => void iniciarEnSeguimiento(e, p)}
                           className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
                         >
-                          <span>{iniciandoId === p.id ? 'Iniciando...' : 'Iniciar en Prospectos'}</span>
+                          <span>
+                            {iniciandoId === p.id ? 'Iniciando...' : 'Iniciar en Seguimiento'}
+                          </span>
                         </button>
                       ) : (
                         <button
@@ -610,7 +670,6 @@ export default function AgendaRecordatorios({ onAbrirProspecto }: Props) {
                       )}
                     </div>
 
-                    {/* Formulario rápido de reprogramación */}
                     {estaReprogramando && (
                       <form
                         onSubmit={(e) => void guardarReprogramacion(e, p)}
