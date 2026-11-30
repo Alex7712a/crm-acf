@@ -39,8 +39,8 @@ export function generarEnlaceWhatsApp(
     digitos = `52${digitos}`;
   }
 
-  const texto = mensaje ? `?text=${encodeURIComponent(mensaje)}` : '';
-  return `https://wa.me/${digitos}${texto}`;
+  const texto = mensaje ? `&text=${encodeURIComponent(mensaje)}` : '';
+  return `https://api.whatsapp.com/send?phone=${digitos}${texto}`;
 }
 
 async function cargarImagenBase64(ruta: string): Promise<string | null> {
