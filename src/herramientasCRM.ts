@@ -76,7 +76,10 @@ async function construirDocumentoPDF(
   const margen = 15;
   const anchoUtil = ancho - margen * 2;
 
-  const clienteLimpio = limpiarTextoPDF(datos.nombreCliente) || 'Cliente ACF';
+  const clienteLimpio =
+    limpiarTextoPDF(datos.nombreCliente)
+      .replace(/\s*\(Trae a [^)]+\)\s*/i, '')
+      .trim() || 'Cliente ACF';
   const servicioLimpio = limpiarTextoPDF(datos.servicio) || 'Asesoría Migratoria';
   const referenciaLimpia = limpiarTextoPDF(datos.idReferencia) || 'ACF-001';
   const asesorLimpio = limpiarTextoPDF(datos.asesor) || 'Equipo Amor Cruzando Fronteras';

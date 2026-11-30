@@ -127,7 +127,7 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
         datosAInsertar = {
           vendedor_id: session.user.id,
           vendedor_nombre: vendedorNombre,
-          nombre_cliente: `${nombreCompletoUsa} (Trae a ${parentescoFamiliar}: ${nombreCompletoFam})`,
+          nombre_cliente: nombreCompletoUsa,
           telefono: telefonoCompletoUsa,
           nacionalidad: `${paisOrigen} (${ubicacionDetalle || 'N/A'})`,
           tipo_tramite: tipoTramite,
@@ -136,7 +136,7 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
           estatus_documentos: 'Pendientes',
           titular_estado_eeuu: estadoUsa.trim(),
           medio_contacto: medio,
-          familiar_nombre: nombreCompletoFam,
+          familiar_nombre: `${parentescoFamiliar}: ${nombreCompletoFam}`,
           familiar_pais: paisOrigen,
           familiar_estado: ubicacionDetalle || 'N/A',
         };
