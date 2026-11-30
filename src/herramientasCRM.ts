@@ -43,7 +43,7 @@ export function generarEnlaceWhatsApp(
   return `https://wa.me/${digitos}${texto}`;
 }
 
-async function cargarLogoBase64(ruta: string): Promise<string | null> {
+async function cargarImagenBase64(ruta: string): Promise<string | null> {
   try {
     const respuesta = await fetch(ruta);
     if (!respuesta.ok) return null;
@@ -79,7 +79,6 @@ async function construirDocumentoPDF(
   const clienteLimpio = limpiarTextoPDF(datos.nombreCliente) || 'Cliente ACF';
   const servicioLimpio = limpiarTextoPDF(datos.servicio) || 'Asesoría Migratoria';
   const referenciaLimpia = limpiarTextoPDF(datos.idReferencia) || 'ACF-001';
-  const telefonoLimpio = limpiarTextoPDF(datos.telefono) || 'S/N';
   const asesorLimpio = limpiarTextoPDF(datos.asesor) || 'Equipo Amor Cruzando Fronteras';
   const condicionesLimpias =
     limpiarTextoPDF(datos.condiciones) ||
@@ -98,17 +97,22 @@ async function construirDocumentoPDF(
     year: 'numeric',
   });
 
+  // Cargar ambos recursos gráficos en paralelo
+  const [logoOficialBase64, corazonBase64] = await Promise.all([
+    cargarImagenBase64('/LOGO_ACF1.jpg'),
+    cargarImagenBase64('/Feliz_ACF.jpeg'),
+  ]);
+
   // 1. Franja superior azul marino corporativo (#00006a)
   doc.setFillColor(0, 0, 106);
   doc.rect(0, 0, ancho, 6, 'F');
 
-  // 2. Encabezado con logo e identidad de Amor Cruzando Fronteras
-  const logoBase64 = await cargarLogoBase64('/Feliz_ACF.jpeg');
-  if (logoBase64) {
-    doc.addImage(logoBase64, 'JPEG', margen, 11, 22, 22);
+  // 2. Encabezado con logo oficial e identidad de Amor Cruzando Fronteras
+  if (logoOficialBase64) {
+    doc.addImage(logoOficialBase64, 'JPEG', margen, 10, 24, 24);
   }
 
-  const xMarca = logoBase64 ? margen + 26 : margen;
+  const xMarca = logoOficialBase64 ? margen + 28 : margen;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(250, 1, 1);
@@ -212,7 +216,7 @@ async function construirDocumentoPDF(
     const textoPersona = `${indice + 1}. ${persona}`;
     const lineasPersona = doc.splitTextToSize(textoPersona, anchoUtil - 8);
 
-    if (y + lineasPersona.length * 5.2 > altoPagina - 30) {
+    if (y + lineasPersona.length * 5.2 > altoPagina - 36) {
       doc.addPage();
       y = 20;
     }
@@ -222,7 +226,7 @@ async function construirDocumentoPDF(
   });
 
   // Salto seguro antes del resumen si queda poco espacio
-  if (y > altoPagina - 105) {
+  if (y > altoPagina - 112) {
     doc.addPage();
     y = 20;
   }
@@ -310,24 +314,42 @@ async function construirDocumentoPDF(
   doc.roundedRect(margen, y, anchoUtil, altoCondiciones, 2.5, 2.5, 'FD');
   doc.text(lineasCondiciones, margen + 5, y + 6.5);
 
-  // 9. Pie de página corporativo
+  // 9. Pie de página corporativo con teléfonos oficiales y corazón abajo a la derecha
   doc.setDrawColor(226, 232, 240);
-  doc.line(margen, altoPagina - 20, ancho - margen, altoPagina - 20);
+  doc.line(margen, altoPagina - 26, ancho - margen, altoPagina - 26);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
   doc.setTextColor(0, 0, 106);
-  doc.text(`Asesor: ${asesorLimpio}`, margen, altoPagina - 14.5);
+  doc.text(`Asesor: ${asesorLimpio}`, margen, altoPagina - 20.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Teléfonos y WhatsApp Oficial ACF:', margen, altoPagina - 15.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text(`WhatsApp del cliente: ${telefonoLimpio}`, margen, altoPagina - 10);
+  doc.setFontSize(7.8);
+  doc.setTextColor(30, 41, 59);
+  doc.text(
+    'México: +52 1 55 4443 1120   |   EE. UU.: +1 (513) 623-0678   |   Guatemala: +502 3328 7346',
+    margen,
+    altoPagina - 11
+  );
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(148, 163, 184);
   doc.text(
     'Amor Cruzando Fronteras • Documento informativo de cotización',
-    ancho - margen,
-    altoPagina - 12,
-    { align: 'right' }
+    margen,
+    altoPagina - 6.5
   );
+
+  // Corazón ACF discreto en la esquina inferior derecha
+  if (corazonBase64) {
+    doc.addImage(corazonBase64, 'JPEG', ancho - margen - 17, altoPagina - 23.5, 17, 17);
+  }
 
   // Franja inferior roja sutil
   doc.setFillColor(250, 1, 1);
