@@ -13,6 +13,17 @@ interface Actividad {
   tipo_interaccion: string;
   detalles: string;
   proximo_recontacto?: string | null;
+  created_at?: string | null;
+}
+
+interface FamiliarParseado {
+  raw: string;
+  parentesco: string | null;
+  nombre: string;
+  etiquetaCorta: string;
+  pais: string;
+  estado: string;
+  esFallback?: boolean;
 }
 
 interface Props {
@@ -21,6 +32,21 @@ interface Props {
   onVolver: () => void;
   onActualizado: () => void;
 }
+
+const ESTADOS_MEXICO = [
+  'Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas',
+  'Chihuahua', 'Ciudad de México', 'Coahuila', 'Colima', 'Durango', 'Estado de México',
+  'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit',
+  'Nuevo León', 'Oaxaca', 'Puebla', 'Querétaro', 'Quintana Roo', 'San Luis Potosí',
+  'Sinaloa', 'Sonora', 'Tabasco', 'Tamaulipas', 'Tlaxcala', 'Veracruz', 'Yucatán', 'Zacatecas',
+];
+
+const DEPARTAMENTOS_GUATEMALA = [
+  'Alta Verapaz', 'Baja Verapaz', 'Chimaltenango', 'Chiquimula', 'El Progreso',
+  'Escuintla', 'Guatemala', 'Huehuetenango', 'Izabal', 'Jalapa', 'Jutiapa',
+  'Petén', 'Quetzaltenango', 'Quiché', 'Retalhuleu', 'Sacatepéquez', 'San Marcos',
+  'Santa Rosa', 'Sololá', 'Suchitepéquez', 'Totonicapán', 'Zacapa',
+];
 
 const ETAPAS_CON_PAGO = ['Primer_Pago', 'Seguimiento', 'Cita_Cierre', 'Finalizado'];
 
@@ -43,6 +69,51 @@ function obtenerFechaHoyLocal(): string {
   const mes = String(ahora.getMonth() + 1).padStart(2, '0');
   const dia = String(ahora.getDate()).padStart(2, '0');
   return `${anio}-${mes}-${dia}`;
+}
+
+function obtenerMensajeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return 'Error desconocido';
+}
+
+function parsearFamiliar(
+  raw: string,
+  fallbackPais: string,
+  fallbackEstado: string
+): FamiliarParseado {
+  let texto = raw.trim();
+  let pais = fallbackPais || 'México';
+  let estado = fallbackEstado || 'Sin especificar';
+
+  const matchUbicacion = texto.match(/\s*\[([^•\]]+?)\s*•\s*([^\]]+)\]\s*$/);
+  if (matchUbicacion) {
+    pais = matchUbicacion[1].trim();
+    estado = matchUbicacion[2].trim();
+    texto = texto.replace(matchUbicacion[0], '').trim();
+  }
+
+  let parentesco: string | null = null;
+  let nombre = texto;
+
+  const matchParentesco = texto.match(/^([^:]{2,20}):\s*(.+)$/);
+  if (matchParentesco) {
+    parentesco = matchParentesco[1].trim();
+    nombre = matchParentesco[2].trim();
+  }
+
+  const etiquetaCorta = parentesco ? `${parentesco}: ${nombre}` : nombre;
+
+  return {
+    raw,
+    parentesco,
+    nombre,
+    etiquetaCorta,
+    pais,
+    estado,
+  };
 }
 
 export default function DetalleProspecto({
@@ -79,13 +150,13 @@ export default function DetalleProspecto({
   const [notaCierre, setNotaCierre] = useState('');
   const [guardandoEtapa, setGuardandoEtapa] = useState(false);
 
-  // Familiares
+  // Formulario estructurado para agregar nuevo familiar
   const [agregandoFamiliar, setAgregandoFamiliar] = useState(false);
-  const [nuevoFamiliarNombre, setNuevoFamiliarNombre] = useState('');
-  const [familiarPaisEdit, setFamiliarPaisEdit] = useState(
-    prospecto.familiar_pais || prospecto.nacionalidad || 'México'
-  );
-  const [familiarEstadoEdit, setFamiliarEstadoEdit] = useState(prospecto.familiar_estado || '');
+  const [nuevoParentesco, setNuevoParentesco] = useState('Mamá');
+  const [nuevoNombreFamiliar, setNuevoNombreFamiliar] = useState('');
+  const [nuevoApellidosFamiliar, setNuevoApellidosFamiliar] = useState('');
+  const [nuevoPaisFamiliar, setNuevoPaisFamiliar] = useState<'México' | 'Guatemala'>('México');
+  const [nuevoEstadoFamiliar, setNuevoEstadoFamiliar] = useState(ESTADOS_MEXICO[0]);
   const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
 
   // Historial de contactos (tabla actividades)
@@ -117,7 +188,8 @@ export default function DetalleProspecto({
         .from('actividades')
         .select('*')
         .eq('prospecto_id', idProspecto)
-        .order('fecha_interaccion', { ascending: false });
+        .order('fecha_interaccion', { ascending: false })
+        .order('created_at', { ascending: false });
       if (data) setActividades(data as Actividad[]);
     } finally {
       setCargandoActividades(false);
@@ -139,14 +211,32 @@ export default function DetalleProspecto({
     setEstatusPago(prospecto.estatus_pago || 'Pendiente');
     setEstatusCita(prospecto.estatus_cita || 'Sin_Agendar');
     setResultadoTramite(prospecto.resultado_tramite || 'En_Proceso');
-    setFamiliarPaisEdit(prospecto.familiar_pais || prospecto.nacionalidad || 'México');
-    setFamiliarEstadoEdit(prospecto.familiar_estado || '');
     setServicioCotizacion(prospecto.tipo_tramite || 'Visa de turista particular');
 
+    const paisInicial = prospecto.familiar_pais === 'Guatemala' ? 'Guatemala' : 'México';
+    setNuevoPaisFamiliar(paisInicial);
+    if (paisInicial === 'Guatemala') {
+      setNuevoEstadoFamiliar(
+        prospecto.familiar_estado && DEPARTAMENTOS_GUATEMALA.includes(prospecto.familiar_estado)
+          ? prospecto.familiar_estado
+          : DEPARTAMENTOS_GUATEMALA[0]
+      );
+    } else {
+      setNuevoEstadoFamiliar(
+        prospecto.familiar_estado && ESTADOS_MEXICO.includes(prospecto.familiar_estado)
+          ? prospecto.familiar_estado
+          : ESTADOS_MEXICO[0]
+      );
+    }
+
+    const fallbackPais = prospecto.familiar_pais || prospecto.nacionalidad || 'México';
+    const fallbackEstado = prospecto.familiar_estado || 'Sin especificar';
     const listaInicial = (prospecto.familiar_nombre || '')
       .split(/\n|,|;/)
       .map((f) => f.trim())
-      .filter((f) => f && f !== '-');
+      .filter((f) => f && f !== '-')
+      .map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado).etiquetaCorta);
+
     setBeneficiariosSeleccionados(
       listaInicial.length > 0 ? listaInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
     );
@@ -154,15 +244,30 @@ export default function DetalleProspecto({
     void cargarBitacora(prospecto.id);
   }, [prospecto]);
 
-  const familiaresLista = (datosLocales.familiar_nombre || '')
+  const fallbackPais = datosLocales.familiar_pais || datosLocales.nacionalidad || 'México';
+  const fallbackEstado = datosLocales.familiar_estado || 'Sin especificar';
+
+  const familiaresRawLista = (datosLocales.familiar_nombre || '')
     .split(/\n|,|;/)
     .map((f) => f.trim())
     .filter((f) => f && f !== '-');
 
-  const opcionesBeneficiarios =
-    familiaresLista.length > 0
-      ? familiaresLista
-      : [`${datosLocales.nombre_cliente} (Para sí mismo)`];
+  const familiaresParseados: FamiliarParseado[] =
+    familiaresRawLista.length > 0
+      ? familiaresRawLista.map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado))
+      : [
+          {
+            raw: datosLocales.nombre_cliente,
+            parentesco: 'Titular',
+            nombre: `${datosLocales.nombre_cliente} (Para sí mismo)`,
+            etiquetaCorta: `${datosLocales.nombre_cliente} (Para sí mismo)`,
+            pais: fallbackPais,
+            estado: fallbackEstado,
+            esFallback: true,
+          },
+        ];
+
+  const opcionesBeneficiarios = familiaresParseados.map((f) => f.etiquetaCorta);
 
   const esFinalizado = estado === 'Finalizado';
   const esDenegado = esFinalizado && resultadoTramite === 'Denegado';
@@ -211,6 +316,11 @@ export default function DetalleProspecto({
     datosLocales.nacionalidad
   );
 
+  const handleCambioPaisNuevoFamiliar = (pais: 'México' | 'Guatemala') => {
+    setNuevoPaisFamiliar(pais);
+    setNuevoEstadoFamiliar(pais === 'México' ? ESTADOS_MEXICO[0] : DEPARTAMENTOS_GUATEMALA[0]);
+  };
+
   const guardarInfoGeneral = async (e: FormEvent) => {
     e.preventDefault();
     setGuardandoInfo(true);
@@ -240,8 +350,7 @@ export default function DetalleProspecto({
       setEditandoInfo(false);
       onActualizado();
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Error al actualizar información';
-      alert(`No se pudo guardar la información general: ${msg}`);
+      alert(`No se pudo guardar la información general: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoInfo(false);
     }
@@ -302,7 +411,7 @@ export default function DetalleProspecto({
             resultadoTramite === 'Aprobado' ? 'Aprobado y Liquidado' : 'Denegado / Cancelado'
           }).`;
 
-        await supabase.from('actividades').insert([
+        const { error: actError } = await supabase.from('actividades').insert([
           {
             prospecto_id: datosLocales.id,
             tipo_interaccion: esFinalizado ? 'Cierre de Trámite' : 'Actualización Comercial',
@@ -311,6 +420,7 @@ export default function DetalleProspecto({
             proximo_recontacto: null,
           },
         ]);
+        if (actError) throw actError;
       }
 
       if (esFinalizado) {
@@ -319,7 +429,7 @@ export default function DetalleProspecto({
             ? 'Finalizado - Aprobado (Liquidado)'
             : 'Finalizado - Denegado';
 
-        await supabase.from('historial_clientes').insert([
+        const { error: histError } = await supabase.from('historial_clientes').insert([
           {
             fecha_contacto: fechaHoy,
             responsable: nombreAsesor || datosLocales.vendedor_nombre || 'CRM ACF',
@@ -327,7 +437,10 @@ export default function DetalleProspecto({
             telefono: datosLocales.telefono || 'S/N',
             pais: datosLocales.familiar_pais || datosLocales.nacionalidad || 'México',
             estado_usa: datosLocales.titular_estado_eeuu || '',
-            familiares_traer: datosLocales.familiar_nombre || '-',
+            familiares_traer:
+              familiaresRawLista.length > 0
+                ? familiaresParseados.map((f) => f.etiquetaCorta).join(', ')
+                : '-',
             medio: datosLocales.medio_contacto || 'CRM ACF',
             estatus: etiquetaEstatus,
             notas_adicionales:
@@ -335,6 +448,7 @@ export default function DetalleProspecto({
               `Trámite: ${datosLocales.tipo_tramite || 'Visa de Turista'} | Resultado: ${resultadoTramite}`,
           },
         ]);
+        if (histError) throw histError;
 
         alert(
           'Trámite finalizado con éxito. El expediente ya quedó archivado en la Base Histórica y el Dashboard.'
@@ -357,8 +471,7 @@ export default function DetalleProspecto({
       onActualizado();
       alert('Avance comercial actualizado correctamente.');
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Error desconocido';
-      alert(`Error al guardar cambios: ${msg}`);
+      alert(`Error al guardar cambios: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoEtapa(false);
     }
@@ -366,20 +479,32 @@ export default function DetalleProspecto({
 
   const guardarNuevoFamiliar = async (e: FormEvent) => {
     e.preventDefault();
-    if (!nuevoFamiliarNombre.trim()) return;
+    const nombreLimpio = nuevoNombreFamiliar.trim().replace(/[,;]/g, '');
+    const apellidosLimpio = nuevoApellidosFamiliar.trim().replace(/[,;]/g, '');
+    if (!nombreLimpio || !apellidosLimpio) return;
+
+    const nombreCompleto = `${nombreLimpio} ${apellidosLimpio}`;
+    const entradaFormateada = `${nuevoParentesco}: ${nombreCompleto} [${nuevoPaisFamiliar} • ${nuevoEstadoFamiliar}]`;
+    const etiquetaCorta = `${nuevoParentesco}: ${nombreCompleto}`;
 
     setGuardandoFamiliar(true);
     try {
-      const nuevaLista = [...familiaresLista, nuevoFamiliarNombre.trim()];
+      const nuevaLista = [...familiaresRawLista, entradaFormateada];
       const cadenaActualizada = nuevaLista.join(', ');
+
+      const payload: Record<string, string | null> = {
+        familiar_nombre: cadenaActualizada,
+      };
+      if (!datosLocales.familiar_pais) {
+        payload.familiar_pais = nuevoPaisFamiliar;
+      }
+      if (!datosLocales.familiar_estado) {
+        payload.familiar_estado = nuevoEstadoFamiliar;
+      }
 
       const { error } = await supabase
         .from('prospectos')
-        .update({
-          familiar_nombre: cadenaActualizada,
-          familiar_pais: familiarPaisEdit.trim() || null,
-          familiar_estado: familiarEstadoEdit.trim() || null,
-        })
+        .update(payload)
         .eq('id', datosLocales.id);
 
       if (error) throw error;
@@ -387,16 +512,49 @@ export default function DetalleProspecto({
       setDatosLocales((prev) => ({
         ...prev,
         familiar_nombre: cadenaActualizada,
-        familiar_pais: familiarPaisEdit.trim() || null,
-        familiar_estado: familiarEstadoEdit.trim() || null,
+        familiar_pais: prev.familiar_pais || nuevoPaisFamiliar,
+        familiar_estado: prev.familiar_estado || nuevoEstadoFamiliar,
       }));
-      setBeneficiariosSeleccionados((prev) => [...prev, nuevoFamiliarNombre.trim()]);
-      setNuevoFamiliarNombre('');
+      setBeneficiariosSeleccionados((prev) => {
+        const filtrados = prev.filter((item) => !item.includes('(Para sí mismo)'));
+        return filtrados.includes(etiquetaCorta) ? filtrados : [...filtrados, etiquetaCorta];
+      });
+
+      setNuevoParentesco('Mamá');
+      setNuevoNombreFamiliar('');
+      setNuevoApellidosFamiliar('');
       setAgregandoFamiliar(false);
       onActualizado();
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Error desconocido';
-      alert(`No se pudo agregar el familiar: ${msg}`);
+      alert(`No se pudo agregar el familiar: ${obtenerMensajeError(error)}`);
+    } finally {
+      setGuardandoFamiliar(false);
+    }
+  };
+
+  const eliminarFamiliar = async (indice: number, etiqueta: string) => {
+    if (!window.confirm(`¿Deseas quitar a "${etiqueta}" de la lista de familiares?`)) return;
+
+    setGuardandoFamiliar(true);
+    try {
+      const nuevaLista = familiaresRawLista.filter((_, idx) => idx !== indice);
+      const cadenaActualizada = nuevaLista.length > 0 ? nuevaLista.join(', ') : null;
+
+      const { error } = await supabase
+        .from('prospectos')
+        .update({ familiar_nombre: cadenaActualizada })
+        .eq('id', datosLocales.id);
+
+      if (error) throw error;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        familiar_nombre: cadenaActualizada,
+      }));
+      setBeneficiariosSeleccionados((prev) => prev.filter((item) => item !== etiqueta));
+      onActualizado();
+    } catch (error: unknown) {
+      alert(`No se pudo quitar el familiar: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoFamiliar(false);
     }
@@ -430,8 +588,7 @@ export default function DetalleProspecto({
       await cargarBitacora(datosLocales.id);
       onActualizado();
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Error desconocido';
-      alert(`No se pudo registrar la actividad: ${msg}`);
+      alert(`No se pudo registrar la actividad: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoActividad(false);
     }
@@ -526,12 +683,12 @@ export default function DetalleProspecto({
             </div>
           </div>
 
-          {/* Pestañas (deslizables en móvil, limpias en desktop) */}
+          {/* Pestañas */}
           <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-3.5 -mx-1 px-1">
             {(
               [
                 { id: 'general', label: 'General' },
-                { id: 'familiares', label: `Familiares (${familiaresLista.length || 1})` },
+                { id: 'familiares', label: `Familiares (${familiaresRawLista.length || 1})` },
                 { id: 'historial', label: `Historial (${actividades.length})` },
                 { id: 'ventas', label: 'Ventas y Cotización' },
               ] as const
@@ -948,13 +1105,27 @@ export default function DetalleProspecto({
             ====================================================== */}
         {pestana === 'familiares' && (
           <div className="space-y-5">
-            <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Administra a los beneficiarios incluidos en este trámite y en la cotización.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAgregandoFamiliar((prev) => !prev)}
+                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                {agregandoFamiliar ? 'Cerrar formulario' : '+ Agregar familiar'}
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-2xl p-4">
                 <p className="text-xs font-bold text-[#00006a]">Familiares / Beneficiarios</p>
                 <p className="text-2xl font-black text-[#00006a] mt-1">
-                  {familiaresLista.length || 1}
+                  {familiaresRawLista.length || 1}
                 </p>
               </div>
               <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4">
@@ -966,99 +1137,176 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            <div>
-              <button
-                type="button"
-                onClick={() => setAgregandoFamiliar((prev) => !prev)}
-                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                {agregandoFamiliar ? 'Cancelar' : '+ Agregar familiar'}
-              </button>
-            </div>
-
             {agregandoFamiliar && (
               <form
                 onSubmit={guardarNuevoFamiliar}
-                className="bg-slate-50 border border-[#00006a]/20 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3"
+                className="bg-[#00006a]/[0.025] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-4"
               >
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Nombre y parentesco
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={nuevoFamiliarNombre}
-                    onChange={(e) => setNuevoFamiliarNombre(e.target.value)}
-                    placeholder="Ej. Mamá: Isabel Ruiz"
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
+                  <h4 className="text-xs sm:text-sm font-black text-[#00006a] uppercase tracking-wide">
+                    Datos del Nuevo Familiar Beneficiario
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    El familiar se añadirá al expediente y quedará disponible en Ventas y Cotización.
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">País</label>
-                  <input
-                    type="text"
-                    value={familiarPaisEdit}
-                    onChange={(e) => setFamiliarPaisEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Estado / Ciudad
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Parentesco *
+                    </label>
+                    <select
+                      value={nuevoParentesco}
+                      onChange={(e) => setNuevoParentesco(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                    >
+                      <option value="Mamá">Mamá</option>
+                      <option value="Papá">Papá</option>
+                      <option value="Esposo/a">Esposo/a</option>
+                      <option value="Hijo/a">Hijo/a</option>
+                      <option value="Hermano/a">Hermano/a</option>
+                      <option value="Otro">Otro</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nombre(s) Familiar *
+                    </label>
                     <input
                       type="text"
-                      value={familiarEstadoEdit}
-                      onChange={(e) => setFamiliarEstadoEdit(e.target.value)}
-                      placeholder="Ej. Estado de México"
-                      className="flex-1 border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
+                      required
+                      value={nuevoNombreFamiliar}
+                      onChange={(e) => setNuevoNombreFamiliar(e.target.value)}
+                      placeholder="Ej. Isabel"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
                     />
-                    <button
-                      type="submit"
-                      disabled={guardandoFamiliar}
-                      className="bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60"
-                    >
-                      {guardandoFamiliar ? '...' : 'Guardar'}
-                    </button>
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Apellidos Familiar *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={nuevoApellidosFamiliar}
+                      onChange={(e) => setNuevoApellidosFamiliar(e.target.value)}
+                      placeholder="Ej. Ruiz"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      País de Residencia *
+                    </label>
+                    <select
+                      value={nuevoPaisFamiliar}
+                      onChange={(e) =>
+                        handleCambioPaisNuevoFamiliar(e.target.value as 'México' | 'Guatemala')
+                      }
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                    >
+                      <option value="México">México</option>
+                      <option value="Guatemala">Guatemala</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {nuevoPaisFamiliar === 'México' ? 'Estado *' : 'Departamento *'}
+                    </label>
+                    <select
+                      value={nuevoEstadoFamiliar}
+                      onChange={(e) => setNuevoEstadoFamiliar(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                    >
+                      {(nuevoPaisFamiliar === 'México'
+                        ? ESTADOS_MEXICO
+                        : DEPARTAMENTOS_GUATEMALA
+                      ).map((ubicacion) => (
+                        <option key={ubicacion} value={ubicacion}>
+                          {ubicacion}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAgregandoFamiliar(false)}
+                    className="w-full sm:w-auto px-4 py-2 text-slate-600 font-bold rounded-xl hover:bg-slate-200/70 text-xs sm:text-sm transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={guardandoFamiliar}
+                    className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {guardandoFamiliar ? 'Guardando...' : 'Guardar familiar'}
+                  </button>
                 </div>
               </form>
             )}
 
             <div className="space-y-3">
-              {opcionesBeneficiarios.map((persona, idx) => (
+              {familiaresParseados.map((persona, idx) => (
                 <div
-                  key={`${persona}-${idx}`}
+                  key={`${persona.raw}-${idx}`}
                   className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
                 >
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center font-black text-sm shrink-0">
-                      {persona.slice(0, 2).toUpperCase()}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center font-black text-sm shrink-0">
+                        {persona.nombre.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-black text-base text-[#00006a] break-words">
+                            {persona.nombre}
+                          </p>
+                          {persona.parentesco && (
+                            <span className="bg-[#00006a]/[0.08] text-[#00006a] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                              {persona.parentesco}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Beneficiario #{idx + 1} • {datosLocales.tipo_tramite || 'Trámite ACF'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="font-black text-base text-[#00006a] break-words">{persona}</p>
-                      <p className="text-xs text-slate-500">
-                        Beneficiario #{idx + 1} • {datosLocales.tipo_tramite || 'Trámite ACF'}
-                      </p>
-                    </div>
+
+                    {!persona.esFallback && familiaresRawLista.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={guardandoFamiliar}
+                        onClick={() => void eliminarFamiliar(idx, persona.etiquetaCorta)}
+                        className="text-slate-400 hover:text-[#fa0101] text-xs font-bold px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+                        title="Quitar familiar"
+                      >
+                        Quitar
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3.5 text-sm">
                     <div>
-                      <p className="text-[11px] font-semibold text-slate-500">País</p>
-                      <p className="font-bold text-slate-800">
-                        {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'}
-                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500">País de residencia</p>
+                      <p className="font-bold text-slate-800">{persona.pais}</p>
                     </div>
                     <div>
                       <p className="text-[11px] font-semibold text-slate-500">
-                        Estado o departamento
+                        {persona.pais === 'Guatemala' ? 'Departamento' : 'Estado o departamento'}
                       </p>
-                      <p className="font-bold text-slate-800">
-                        {datosLocales.familiar_estado || 'Sin especificar'}
-                      </p>
+                      <p className="font-bold text-slate-800">{persona.estado}</p>
                     </div>
                     <div>
                       <p className="text-[11px] font-semibold text-slate-500">Destino en EE. UU.</p>
@@ -1317,11 +1565,11 @@ export default function DetalleProspecto({
                     Beneficiarios que recibirán los servicios
                   </p>
                   <div className="space-y-2">
-                    {opcionesBeneficiarios.map((nombre) => {
-                      const marcado = beneficiariosSeleccionados.includes(nombre);
+                    {familiaresParseados.map((persona) => {
+                      const marcado = beneficiariosSeleccionados.includes(persona.etiquetaCorta);
                       return (
                         <label
-                          key={nombre}
+                          key={persona.raw}
                           className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
                             marcado
                               ? 'bg-[#00006a]/[0.04] border-[#00006a]/40'
@@ -1331,13 +1579,18 @@ export default function DetalleProspecto({
                           <input
                             type="checkbox"
                             checked={marcado}
-                            onChange={() => toggleBeneficiario(nombre)}
+                            onChange={() => toggleBeneficiario(persona.etiquetaCorta)}
                             className="w-4 h-4 accent-[#00006a] shrink-0"
                           />
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 break-words">{nombre}</p>
+                            <p className="text-sm font-bold text-slate-900 break-words">
+                              {persona.etiquetaCorta}
+                            </p>
                             <p className="text-xs text-slate-500">
-                              {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'}
+                              {persona.pais}
+                              {persona.estado && persona.estado !== 'Sin especificar'
+                                ? ` • ${persona.estado}`
+                                : ''}
                             </p>
                           </div>
                         </label>
