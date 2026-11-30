@@ -304,15 +304,21 @@ export default function DetalleProspecto({
     asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Amor Cruzando Fronteras',
   };
 
+  const totalFormateado = totalUSD.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
   const linkWhatsAppCotizacion = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola ${datosLocales.nombre_cliente}, te compartimos tu cotización de Amor Cruzando Fronteras:\n\n` +
-      `• Servicio: ${servicioCotizacion}\n` +
-      `• Beneficiarios (${personasParaPDF.length}): ${personasParaPDF.join(', ')}\n` +
-      `• Total de servicios: $${totalUSD.toLocaleString('en-US')} USD\n` +
-      `• Pago inicial propuesto: $${pagoInicialNum.toLocaleString('en-US')} USD\n` +
-      `• Condiciones: ${condicionesCotizacion}\n\n` +
-      `Enseguida te adjunto el documento PDF con el detalle completo.`,
+    `👋 Hola, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+      `Hemos preparado su cotización correspondiente al servicio de *${servicioCotizacion}.* 👥\n\n` +
+      `💰 *Total de servicios:* $${totalFormateado} USD\n\n` +
+      `📄 *Referencia:* ${referenciaPDF}\n\n` +
+      `📎 Enseguida le compartiremos el documento PDF con todos los detalles de su cotización.\n\n` +
+      `🤝 Estamos a sus órdenes para resolver sus dudas y acompañarle durante este proceso.\n\n` +
+      `❤️ *Amor Cruzando Fronteras*\n` +
+      `_Uniendo familias más allá de las fronteras._ ✈️`,
     datosLocales.nacionalidad
   );
 

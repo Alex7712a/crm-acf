@@ -362,9 +362,18 @@ async function construirDocumentoPDF(
     .replace(/^_|_$/g, '')
     .slice(0, 40);
 
+  const nombreArchivo = `Cotizacion_ACF_${nombreSeguro || 'Cliente'}.pdf`;
+
+  // Asigna el nombre real en las propiedades internas del documento PDF
+  doc.setProperties({
+    title: nombreArchivo,
+    subject: `Cotización de Servicios - ${servicioLimpio}`,
+    author: 'Amor Cruzando Fronteras',
+  });
+
   return {
     doc,
-    nombreArchivo: `Cotizacion_ACF_${nombreSeguro || 'Cliente'}.pdf`,
+    nombreArchivo,
   };
 }
 
@@ -374,17 +383,42 @@ export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise
 }
 
 export async function abrirVistaPreviaPDF(datos: DatosCotizacionPDF): Promise<void> {
-  // Abrir pestaña antes del await evita bloqueos de ventanas emergentes en Chrome y Safari móvil
   const ventana = window.open('', '_blank');
   const { doc, nombreArchivo } = await construirDocumentoPDF(datos);
   const blob = doc.output('blob');
   const url = URL.createObjectURL(blob);
 
   if (ventana) {
-    ventana.location.href = url;
+    ventana.document.open();
+    ventana.document.write(`
+      <!DOCTYPE html>
+      <html lang="es">
+        <head>
+          <meta charset="UTF-8" />
+          <title>${nombreArchivo}</title>
+          <style>
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+            body { display: flex; flex-direction: column; height: 100vh; background: #1e293b; overflow: hidden; }
+            .barra { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: #00006a; color: #fff; gap: 12px; }
+            .titulo { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .btn { background: #fa0101; color: #fff; text-decoration: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+            .btn:hover { background: #dc2626; }
+            iframe { flex: 1; width: 100%; border: none; }
+          </style>
+        </head>
+        <body>
+          <div class="barra">
+            <span class="titulo">${nombreArchivo}</span>
+            <a class="btn" href="${url}" download="${nombreArchivo}">Descargar PDF</a>
+          </div>
+          <iframe src="${url}"></iframe>
+        </body>
+      </html>
+    `);
+    ventana.document.close();
   } else {
     doc.save(nombreArchivo);
   }
 
-  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  setTimeout(() => URL.revokeObjectURL(url), 180_000);
 }
