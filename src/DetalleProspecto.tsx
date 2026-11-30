@@ -23,6 +23,7 @@ interface FamiliarParseado {
   etiquetaCorta: string;
   pais: string;
   estado: string;
+  tramite: string;
   esFallback?: boolean;
 }
 
@@ -82,17 +83,21 @@ function obtenerMensajeError(error: unknown): string {
 function parsearFamiliar(
   raw: string,
   fallbackPais: string,
-  fallbackEstado: string
+  fallbackEstado: string,
+  fallbackTramite: string
 ): FamiliarParseado {
   let texto = raw.trim();
   let pais = fallbackPais || 'México';
   let estado = fallbackEstado || 'Sin especificar';
+  let tramite = fallbackTramite || 'Visa de Turista';
 
-  const matchUbicacion = texto.match(/\s*\[([^•\]]+?)\s*•\s*([^\]]+)\]\s*$/);
-  if (matchUbicacion) {
-    pais = matchUbicacion[1].trim();
-    estado = matchUbicacion[2].trim();
-    texto = texto.replace(matchUbicacion[0], '').trim();
+  const matchMeta = texto.match(/\s*\[([^\]]+)\]\s*$/);
+  if (matchMeta) {
+    const partes = matchMeta[1].split('•').map((p) => p.trim());
+    if (partes[0]) pais = partes[0];
+    if (partes[1]) estado = partes[1];
+    if (partes[2]) tramite = partes[2];
+    texto = texto.replace(matchMeta[0], '').trim();
   }
 
   let parentesco: string | null = null;
@@ -113,6 +118,7 @@ function parsearFamiliar(
     etiquetaCorta,
     pais,
     estado,
+    tramite,
   };
 }
 
@@ -157,6 +163,9 @@ export default function DetalleProspecto({
   const [nuevoApellidosFamiliar, setNuevoApellidosFamiliar] = useState('');
   const [nuevoPaisFamiliar, setNuevoPaisFamiliar] = useState<'México' | 'Guatemala'>('México');
   const [nuevoEstadoFamiliar, setNuevoEstadoFamiliar] = useState(ESTADOS_MEXICO[0]);
+  const [nuevoTramiteFamiliar, setNuevoTramiteFamiliar] = useState(
+    prospecto.tipo_tramite || 'Visa de Turista'
+  );
   const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
 
   // Historial de contactos (tabla actividades)
@@ -212,6 +221,7 @@ export default function DetalleProspecto({
     setEstatusCita(prospecto.estatus_cita || 'Sin_Agendar');
     setResultadoTramite(prospecto.resultado_tramite || 'En_Proceso');
     setServicioCotizacion(prospecto.tipo_tramite || 'Visa de turista particular');
+    setNuevoTramiteFamiliar(prospecto.tipo_tramite || 'Visa de Turista');
 
     const paisInicial = prospecto.familiar_pais === 'Guatemala' ? 'Guatemala' : 'México';
     setNuevoPaisFamiliar(paisInicial);
@@ -231,11 +241,14 @@ export default function DetalleProspecto({
 
     const fallbackPais = prospecto.familiar_pais || prospecto.nacionalidad || 'México';
     const fallbackEstado = prospecto.familiar_estado || 'Sin especificar';
+    const fallbackTramite = prospecto.tipo_tramite || 'Visa de Turista';
     const listaInicial = (prospecto.familiar_nombre || '')
       .split(/\n|,|;/)
       .map((f) => f.trim())
       .filter((f) => f && f !== '-')
-      .map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado).etiquetaCorta);
+      .map(
+        (raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite).etiquetaCorta
+      );
 
     setBeneficiariosSeleccionados(
       listaInicial.length > 0 ? listaInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
@@ -246,6 +259,7 @@ export default function DetalleProspecto({
 
   const fallbackPais = datosLocales.familiar_pais || datosLocales.nacionalidad || 'México';
   const fallbackEstado = datosLocales.familiar_estado || 'Sin especificar';
+  const fallbackTramite = datosLocales.tipo_tramite || 'Visa de Turista';
 
   const familiaresRawLista = (datosLocales.familiar_nombre || '')
     .split(/\n|,|;/)
@@ -254,7 +268,9 @@ export default function DetalleProspecto({
 
   const familiaresParseados: FamiliarParseado[] =
     familiaresRawLista.length > 0
-      ? familiaresRawLista.map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado))
+      ? familiaresRawLista.map((raw) =>
+          parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite)
+        )
       : [
           {
             raw: datosLocales.nombre_cliente,
@@ -263,6 +279,7 @@ export default function DetalleProspecto({
             etiquetaCorta: `${datosLocales.nombre_cliente} (Para sí mismo)`,
             pais: fallbackPais,
             estado: fallbackEstado,
+            tramite: fallbackTramite,
             esFallback: true,
           },
         ];
@@ -490,7 +507,7 @@ export default function DetalleProspecto({
     if (!nombreLimpio || !apellidosLimpio) return;
 
     const nombreCompleto = `${nombreLimpio} ${apellidosLimpio}`;
-    const entradaFormateada = `${nuevoParentesco}: ${nombreCompleto} [${nuevoPaisFamiliar} • ${nuevoEstadoFamiliar}]`;
+    const entradaFormateada = `${nuevoParentesco}: ${nombreCompleto} [${nuevoPaisFamiliar} • ${nuevoEstadoFamiliar} • ${nuevoTramiteFamiliar}]`;
     const etiquetaCorta = `${nuevoParentesco}: ${nombreCompleto}`;
 
     setGuardandoFamiliar(true);
@@ -529,6 +546,7 @@ export default function DetalleProspecto({
       setNuevoParentesco('Mamá');
       setNuevoNombreFamiliar('');
       setNuevoApellidosFamiliar('');
+      setNuevoTramiteFamiliar(datosLocales.tipo_tramite || 'Visa de Turista');
       setAgregandoFamiliar(false);
       onActualizado();
     } catch (error: unknown) {
@@ -1205,7 +1223,22 @@ export default function DetalleProspecto({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Tipo de Trámite *
+                    </label>
+                    <select
+                      value={nuevoTramiteFamiliar}
+                      onChange={(e) => setNuevoTramiteFamiliar(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                    >
+                      <option value="Visa de Turista">Visa de Turista (B1/B2)</option>
+                      <option value="Pasaporte">Pasaporte</option>
+                      <option value="Ambas">Ambas (Visa y Pasaporte)</option>
+                    </select>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       País de Residencia *
@@ -1283,9 +1316,14 @@ export default function DetalleProspecto({
                               {persona.parentesco}
                             </span>
                           )}
+                          <span className="bg-red-50 text-[#fa0101] border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                            {persona.tramite === 'Ambas'
+                              ? 'Ambas (Visa y Pasaporte)'
+                              : persona.tramite}
+                          </span>
                         </div>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Beneficiario #{idx + 1} • {datosLocales.tipo_tramite || 'Trámite ACF'}
+                          Beneficiario #{idx + 1}
                         </p>
                       </div>
                     </div>
@@ -1597,6 +1635,11 @@ export default function DetalleProspecto({
                               {persona.estado && persona.estado !== 'Sin especificar'
                                 ? ` • ${persona.estado}`
                                 : ''}
+                              {` • ${
+                                persona.tramite === 'Ambas'
+                                  ? 'Ambas (Visa y Pasaporte)'
+                                  : persona.tramite
+                              }`}
                             </p>
                           </div>
                         </label>
