@@ -13,6 +13,13 @@ interface ProspectoConDuenio extends ProspectoEditable {
   vendedor_id?: string | null;
 }
 
+interface PerfilBasico {
+  id: string;
+  nombre_completo?: string | null;
+  nombre?: string | null;
+  email?: string | null;
+}
+
 interface ActividadFecha {
   prospecto_id: string;
   proximo_recontacto: string | null;
@@ -74,6 +81,7 @@ function obtenerEtiquetaEtapa(estado?: string | null): string {
 
 export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   const [prospectos, setProspectos] = useState<ProspectoConDuenio[]>([]);
+  const [mapaAsesores, setMapaAsesores] = useState<Record<string, string>>({});
   const [fechasSeguimiento, setFechasSeguimiento] = useState<Record<string, string>>({});
   const [cargando, setCargando] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -122,13 +130,14 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         consultaProspectos = consultaProspectos.eq('vendedor_id', uid);
       }
 
-      const [resProspectos, resActividades] = await Promise.all([
+      const [resProspectos, resActividades, resPerfiles] = await Promise.all([
         consultaProspectos,
         supabase
           .from('actividades')
           .select('prospecto_id, proximo_recontacto')
           .not('proximo_recontacto', 'is', null)
           .order('fecha_interaccion', { ascending: false }),
+        supabase.from('perfiles').select('id, nombre_completo, nombre, email'),
       ]);
 
       if (resProspectos.error) throw resProspectos.error;
@@ -149,6 +158,17 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         });
         setFechasSeguimiento(mapa);
       }
+
+      if (resPerfiles.data) {
+        const diccionario: Record<string, string> = {};
+        (resPerfiles.data as PerfilBasico[]).forEach((u) => {
+          const nombreReal = u.nombre_completo || u.nombre || u.email || '';
+          if (u.id && nombreReal) {
+            diccionario[u.id] = nombreReal;
+          }
+        });
+        setMapaAsesores(diccionario);
+      }
     } catch (error) {
       console.error('Error al cargar datos:', error);
     } finally {
@@ -159,6 +179,19 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   useEffect(() => {
     void cargarDatosPrincipales();
   }, []);
+
+  const obtenerNombreResponsable = (p: ProspectoConDuenio): string => {
+    if (p.vendedor_id && mapaAsesores[p.vendedor_id]) {
+      return mapaAsesores[p.vendedor_id];
+    }
+    if (p.vendedor_id && p.vendedor_id === usuarioActualId && nombreAsesor) {
+      return nombreAsesor;
+    }
+    if (p.vendedor_nombre) {
+      return p.vendedor_nombre;
+    }
+    return 'Equipo ACF';
+  };
 
   const eliminarProspecto = async (e: MouseEvent, id: string, nombre: string) => {
     e.stopPropagation();
@@ -214,12 +247,13 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       return false;
     }
     if (!termino) return true;
+    const responsable = obtenerNombreResponsable(p).toLowerCase();
     return (
       (p.nombre_cliente || '').toLowerCase().includes(termino) ||
       (p.telefono || '').toLowerCase().includes(termino) ||
       (p.tipo_tramite || '').toLowerCase().includes(termino) ||
       (p.nacionalidad || '').toLowerCase().includes(termino) ||
-      (p.vendedor_nombre || '').toLowerCase().includes(termino)
+      responsable.includes(termino)
     );
   });
 
@@ -418,7 +452,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre, WhatsApp o servicio..."
+            placeholder={
+              rolUsuario === 'admin' && alcanceVista === 'todos'
+                ? 'Buscar por cliente, WhatsApp, servicio o asesor...'
+                : 'Buscar por nombre, WhatsApp o servicio...'
+            }
             className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00006a]/15 focus:border-[#00006a]"
           />
           {busqueda && (
@@ -449,41 +487,65 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                   prospecto.nacionalidad
                 );
                 const estadoSeg = clasificarSeguimiento(prospecto.id);
+                const responsable = obtenerNombreResponsable(prospecto);
 
                 return (
                   <div
                     key={prospecto.id}
                     onClick={() => setProspectoSeleccionado(prospecto)}
-                    className="bg-white border border-slate-200 hover:border-[#00006a]/60 rounded-2xl p-4 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3 relative group"
+                    className="bg-white border border-slate-200 hover:border-[#00006a]/60 rounded-2xl p-4 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3 group"
                   >
-                    {rolUsuario === 'admin' && (
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          void eliminarProspecto(e, prospecto.id, prospecto.nombre_cliente)
-                        }
-                        className="absolute top-3 right-3 text-slate-300 hover:text-[#fa0101] transition-colors cursor-pointer p-1"
-                        title="Eliminar prospecto"
-                        aria-label="Eliminar prospecto"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                          />
-                        </svg>
-                      </button>
-                    )}
-
                     <div className="space-y-2.5">
-                      <h4 className="font-black text-base text-slate-900 group-hover:text-[#00006a] transition-colors pr-6 leading-snug break-words">
+                      {/* Encabezado superior: Quién lo atiende + botón eliminar (solo admin) */}
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <span
+                          className="inline-flex items-center gap-1.5 bg-[#00006a]/[0.07] text-[#00006a] px-2.5 py-1 rounded-lg text-[11px] font-bold min-w-0"
+                          title={`Atendido por ${responsable}`}
+                        >
+                          <svg
+                            className="w-3.5 h-3.5 shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.2}
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                            />
+                          </svg>
+                          <span className="truncate">{responsable}</span>
+                        </span>
+
+                        {rolUsuario === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              void eliminarProspecto(e, prospecto.id, prospecto.nombre_cliente)
+                            }
+                            className="text-slate-300 hover:text-[#fa0101] transition-colors cursor-pointer p-1 shrink-0"
+                            title="Eliminar prospecto"
+                            aria-label="Eliminar prospecto"
+                          >
+                            <svg
+                              className="w-4 h-4"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2}
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                              />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+
+                      <h4 className="font-black text-base text-slate-900 group-hover:text-[#00006a] transition-colors leading-snug break-words">
                         {prospecto.nombre_cliente}
                       </h4>
 
@@ -536,14 +598,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                               : 'Pendiente'}
                           </span>
                         </p>
-                        {rolUsuario === 'admin' && alcanceVista === 'todos' && (
-                          <p className="flex items-start gap-2">
-                            <span className="font-bold text-slate-400 shrink-0">Asesor:</span>
-                            <span className="font-semibold text-slate-600 truncate">
-                              {prospecto.vendedor_nombre || 'Equipo ACF'}
-                            </span>
-                          </p>
-                        )}
                       </div>
                     </div>
 
@@ -645,6 +699,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                             `Hola ${prospecto.nombre_cliente}, te saludamos de Amor Cruzando Fronteras respecto a tu trámite de ${prospecto.tipo_tramite || 'asesoría migratoria'}.`,
                             prospecto.nacionalidad
                           );
+                          const responsable = obtenerNombreResponsable(prospecto);
 
                           return (
                             <div
@@ -652,17 +707,30 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                               onClick={() => setProspectoSeleccionado(prospecto)}
                               className="bg-white p-3.5 rounded-xl border border-slate-200 hover:border-[#00006a]/60 hover:shadow-sm transition-all cursor-pointer group space-y-2"
                             >
+                              {/* Etiqueta superior con el responsable */}
+                              <div className="inline-flex items-center gap-1.5 bg-[#00006a]/[0.07] text-[#00006a] px-2 py-0.5 rounded-md text-[10px] font-bold max-w-full">
+                                <svg
+                                  className="w-3 h-3 shrink-0"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth={2.2}
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                                  />
+                                </svg>
+                                <span className="truncate">{responsable}</span>
+                              </div>
+
                               <p className="font-bold text-sm text-[#00006a] group-hover:text-[#fa0101] transition-colors break-words">
                                 {prospecto.nombre_cliente}
                               </p>
                               <p className="text-[11px] text-slate-500">
                                 {prospecto.tipo_tramite || 'General'}
                               </p>
-                              {rolUsuario === 'admin' && alcanceVista === 'todos' && (
-                                <p className="text-[10px] font-semibold text-slate-400 truncate">
-                                  Asesor: {prospecto.vendedor_nombre || 'Equipo ACF'}
-                                </p>
-                              )}
                               <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                                 {linkWhatsApp ? (
                                   <a
