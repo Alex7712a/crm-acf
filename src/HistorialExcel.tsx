@@ -229,7 +229,7 @@ export default function HistorialExcel({ onVolver }: Props) {
             onClick={onVolver}
             className="bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm hover:bg-slate-300 transition-colors flex items-center gap-2 cursor-pointer"
           >
-            ⬅️ Volver al Kanban
+            ← Volver a Prospectos
           </button>
         </div>
       </div>
