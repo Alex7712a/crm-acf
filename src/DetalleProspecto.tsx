@@ -24,6 +24,7 @@ interface FamiliarParseado {
   pais: string;
   estado: string;
   tramite: string;
+  activo: boolean;
   esFallback?: boolean;
 }
 
@@ -103,6 +104,7 @@ function parsearFamiliar(
   let pais = fallbackPais || 'México';
   let estado = fallbackEstado || 'Sin especificar';
   let tramite = fallbackTramite || 'Visa de Turista';
+  let activo = true;
 
   const matchMeta = texto.match(/\s*\[([^\]]+)\]\s*$/);
   if (matchMeta) {
@@ -110,6 +112,9 @@ function parsearFamiliar(
     if (partes[0]) pais = partes[0];
     if (partes[1]) estado = partes[1];
     if (partes[2]) tramite = partes[2];
+    if (partes[3] && partes[3].toLowerCase().includes('no continúa')) {
+      activo = false;
+    }
     texto = texto.replace(matchMeta[0], '').trim();
   }
 
@@ -132,7 +137,15 @@ function parsearFamiliar(
     pais,
     estado,
     tramite,
+    activo,
   };
+}
+
+function serializarFamiliar(persona: FamiliarParseado, nuevoActivo: boolean): string {
+  const base = persona.parentesco ? `${persona.parentesco}: ${persona.nombre}` : persona.nombre;
+  const meta = [persona.pais, persona.estado, persona.tramite];
+  if (!nuevoActivo) meta.push('No continúa');
+  return `${base} [${meta.join(' • ')}]`;
 }
 
 export default function DetalleProspecto({
@@ -168,6 +181,10 @@ export default function DetalleProspecto({
   );
   const [notaCierre, setNotaCierre] = useState('');
   const [guardandoEtapa, setGuardandoEtapa] = useState(false);
+  const [mensajeAvance, setMensajeAvance] = useState<{
+    tipo: 'exito' | 'error';
+    texto: string;
+  } | null>(null);
 
   // Formulario estructurado para agregar nuevo familiar
   const [agregandoFamiliar, setAgregandoFamiliar] = useState(false);
@@ -236,6 +253,7 @@ export default function DetalleProspecto({
     setEstatusPago(prospecto.estatus_pago || 'Pendiente');
     setEstatusCita(prospecto.estatus_cita || 'Sin_Agendar');
     setResultadoTramite(prospecto.resultado_tramite || 'En_Proceso');
+    setMensajeAvance(null);
     setServicioCotizacion(prospecto.tipo_tramite || 'Visa de turista particular');
     setNuevoTramiteFamiliar(prospecto.tipo_tramite || 'Visa de Turista');
 
@@ -264,9 +282,9 @@ export default function DetalleProspecto({
       .filter((f) => f && f !== '-')
       .map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite));
 
-    const listaInicial = parseadosInicial.map((p) => p.etiquetaCorta);
+    const activosInicial = parseadosInicial.filter((p) => p.activo).map((p) => p.etiquetaCorta);
     setBeneficiariosSeleccionados(
-      listaInicial.length > 0 ? listaInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
+      activosInicial.length > 0 ? activosInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
     );
 
     const mapaInicial: Record<string, CotizacionIndividual> = {};
@@ -304,14 +322,17 @@ export default function DetalleProspecto({
             pais: fallbackPais,
             estado: fallbackEstado,
             tramite: fallbackTramite,
+            activo: true,
             esFallback: true,
           },
         ];
 
-  const opcionesBeneficiarios = familiaresParseados.map((f) => f.etiquetaCorta);
+  const familiaresActivos = familiaresParseados.filter((f) => f.activo);
+  const opcionesBeneficiariosActivos = familiaresActivos.map((f) => f.etiquetaCorta);
 
   const esCliente = esClienteActivo(datosLocales.estado, datosLocales.estatus_pago);
   const esFinalizado = estado === 'Finalizado';
+  const esNoInteresado = estado === 'No_Interesado';
   const esDenegado = esFinalizado && resultadoTramite === 'Denegado';
   const faltaResultadoFinal = esFinalizado && resultadoTramite === 'En_Proceso';
   const requiereLiquidacion =
@@ -327,8 +348,11 @@ export default function DetalleProspecto({
     datosLocales.nacionalidad
   );
 
+  const seleccionActiva = beneficiariosSeleccionados.filter((etiqueta) =>
+    opcionesBeneficiariosActivos.includes(etiqueta)
+  );
   const personasSeleccionadas =
-    beneficiariosSeleccionados.length > 0 ? beneficiariosSeleccionados : opcionesBeneficiarios;
+    seleccionActiva.length > 0 ? seleccionActiva : opcionesBeneficiariosActivos;
 
   const obtenerCotizacionIndividual = (etiqueta: string): CotizacionIndividual => {
     const guardado = cotizacionesPorPersona[etiqueta];
@@ -460,32 +484,41 @@ export default function DetalleProspecto({
 
   const guardarAvanceComercial = async (e: FormEvent) => {
     e.preventDefault();
+    setMensajeAvance(null);
 
     if (faltaResultadoFinal) {
-      alert(
-        "Resultado Requerido:\nPara finalizar el trámite debes seleccionar si fue 'Aprobado' o 'Denegado / Cancelado'."
-      );
+      setMensajeAvance({
+        tipo: 'error',
+        texto:
+          "Para finalizar el trámite debes seleccionar si fue 'Aprobado' o 'Denegado / Cancelado'.",
+      });
       return;
     }
 
     if (ETAPAS_CON_PAGO.includes(estado) && estatusDocs === 'Pendientes' && !esDenegado) {
-      alert(
-        'Validación de Documentos:\nNo puedes avanzar a pagos, citas o cierre si los documentos siguen marcados como pendientes.'
-      );
+      setMensajeAvance({
+        tipo: 'error',
+        texto:
+          'No puedes avanzar a pagos, citas o cierre si los documentos siguen marcados como pendientes.',
+      });
       return;
     }
 
     if (requierePagoYEstaPendiente) {
-      alert(
-        "Validación de Pago:\nNo puedes avanzar a 'Primer Pago' ni a etapas posteriores mientras el pago siga marcado como 'Pendiente de Pago'."
-      );
+      setMensajeAvance({
+        tipo: 'error',
+        texto:
+          "No puedes avanzar a 'Primer Pago' ni a etapas posteriores mientras el pago siga en 'Pendiente de Pago'.",
+      });
       return;
     }
 
     if (requiereLiquidacion) {
-      alert(
-        "Candado de Liquidación:\nPara concluir un trámite como 'Aprobado' y enviarlo al Historial, el Estado de Pagos debe estar en 'Trámite Liquidado'."
-      );
+      setMensajeAvance({
+        tipo: 'error',
+        texto:
+          "Para concluir un trámite como 'Aprobado' y archivarlo, el Estado de Pagos debe estar en 'Trámite Liquidado'.",
+      });
       return;
     }
 
@@ -540,8 +573,8 @@ export default function DetalleProspecto({
             pais: datosLocales.familiar_pais || datosLocales.nacionalidad || 'México',
             estado_usa: datosLocales.titular_estado_eeuu || '',
             familiares_traer:
-              familiaresRawLista.length > 0
-                ? familiaresParseados.map((f) => f.etiquetaCorta).join(', ')
+              familiaresActivos.length > 0
+                ? familiaresActivos.map((f) => f.etiquetaCorta).join(', ')
                 : '-',
             medio: datosLocales.medio_contacto || 'CRM ACF',
             estatus: etiquetaEstatus,
@@ -552,9 +585,6 @@ export default function DetalleProspecto({
         ]);
         if (histError) throw histError;
 
-        alert(
-          'Trámite finalizado con éxito. El expediente ya quedó archivado en la Base Histórica y el Dashboard.'
-        );
         onActualizado();
         onVolver();
         return;
@@ -571,9 +601,15 @@ export default function DetalleProspecto({
       setNotaCierre('');
       await cargarBitacora(datosLocales.id);
       onActualizado();
-      alert('Avance comercial actualizado correctamente.');
+      setMensajeAvance({
+        tipo: 'exito',
+        texto: 'Avance comercial guardado correctamente.',
+      });
     } catch (error: unknown) {
-      alert(`Error al guardar cambios: ${obtenerMensajeError(error)}`);
+      setMensajeAvance({
+        tipo: 'error',
+        texto: `Error al guardar cambios: ${obtenerMensajeError(error)}`,
+      });
     } finally {
       setGuardandoEtapa(false);
     }
@@ -637,6 +673,45 @@ export default function DetalleProspecto({
       onActualizado();
     } catch (error: unknown) {
       alert(`No se pudo agregar el familiar: ${obtenerMensajeError(error)}`);
+    } finally {
+      setGuardandoFamiliar(false);
+    }
+  };
+
+  const toggleEstadoFamiliar = async (indice: number, persona: FamiliarParseado) => {
+    const nuevoActivo = !persona.activo;
+    setGuardandoFamiliar(true);
+    try {
+      const nuevaLista = familiaresRawLista.map((item, idx) =>
+        idx === indice ? serializarFamiliar(persona, nuevoActivo) : item
+      );
+      const cadenaActualizada = nuevaLista.join(', ');
+
+      const { error } = await supabase
+        .from('prospectos')
+        .update({ familiar_nombre: cadenaActualizada })
+        .eq('id', datosLocales.id);
+
+      if (error) throw error;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        familiar_nombre: cadenaActualizada,
+      }));
+
+      if (!nuevoActivo) {
+        setBeneficiariosSeleccionados((prev) =>
+          prev.filter((item) => item !== persona.etiquetaCorta)
+        );
+      } else {
+        setBeneficiariosSeleccionados((prev) =>
+          prev.includes(persona.etiquetaCorta) ? prev : [...prev, persona.etiquetaCorta]
+        );
+      }
+
+      onActualizado();
+    } catch (error: unknown) {
+      alert(`No se pudo actualizar el estado del familiar: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoFamiliar(false);
     }
@@ -736,6 +811,7 @@ export default function DetalleProspecto({
 
   const handleCambioConfirmacion = (nuevoEstatus: string) => {
     setEstatusConfirmacion(nuevoEstatus);
+    setMensajeAvance(null);
     if (
       nuevoEstatus === 'Confirmado_SI' &&
       (estado === 'Nuevos' || estado === 'En Pausa / Agenda')
@@ -795,7 +871,7 @@ export default function DetalleProspecto({
             {(
               [
                 { id: 'general', label: 'General' },
-                { id: 'familiares', label: `Familiares (${familiaresRawLista.length || 1})` },
+                { id: 'familiares', label: `Familiares (${familiaresActivos.length})` },
                 { id: 'historial', label: `Historial (${actividades.length})` },
                 { id: 'ventas', label: 'Ventas y Cotización' },
               ] as const
@@ -1017,7 +1093,10 @@ export default function DetalleProspecto({
                   </label>
                   <select
                     value={estado}
-                    onChange={(e) => setEstado(e.target.value)}
+                    onChange={(e) => {
+                      setEstado(e.target.value);
+                      setMensajeAvance(null);
+                    }}
                     className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
                   >
                     <option value="En Pausa / Agenda">En Pausa / Agenda</option>
@@ -1048,21 +1127,26 @@ export default function DetalleProspecto({
                   </div>
                 )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Documentación
-                  </label>
-                  <select
-                    value={estatusDocs}
-                    onChange={(e) => setEstatusDocs(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                  >
-                    <option value="Pendientes">Pendientes</option>
-                    <option value="Fotos_Recibidas">Recibidos por WhatsApp (Fotos)</option>
-                    <option value="Escaneados">Escaneados (PDF)</option>
-                    <option value="Fisicos">Entregados en Oficina</option>
-                  </select>
-                </div>
+                {!esNoInteresado && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Documentación
+                    </label>
+                    <select
+                      value={estatusDocs}
+                      onChange={(e) => {
+                        setEstatusDocs(e.target.value);
+                        setMensajeAvance(null);
+                      }}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Pendientes">Pendientes</option>
+                      <option value="Fotos_Recibidas">Recibidos por WhatsApp (Fotos)</option>
+                      <option value="Escaneados">Escaneados (PDF)</option>
+                      <option value="Fisicos">Entregados en Oficina</option>
+                    </select>
+                  </div>
+                )}
 
                 {ETAPAS_CON_PAGO.includes(estado) && (
                   <div>
@@ -1071,7 +1155,10 @@ export default function DetalleProspecto({
                     </label>
                     <select
                       value={estatusPago}
-                      onChange={(e) => setEstatusPago(e.target.value)}
+                      onChange={(e) => {
+                        setEstatusPago(e.target.value);
+                        setMensajeAvance(null);
+                      }}
                       className={`w-full border bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold ${
                         requierePagoYEstaPendiente || requiereLiquidacion
                           ? 'border-[#fa0101] text-[#fa0101]'
@@ -1109,7 +1196,10 @@ export default function DetalleProspecto({
                     </label>
                     <select
                       value={resultadoTramite}
-                      onChange={(e) => setResultadoTramite(e.target.value)}
+                      onChange={(e) => {
+                        setResultadoTramite(e.target.value);
+                        setMensajeAvance(null);
+                      }}
                       className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
                     >
                       <option value="En_Proceso">Selecciona resultado...</option>
@@ -1127,6 +1217,18 @@ export default function DetalleProspecto({
                     : requiereLiquidacion
                     ? 'Candado de Liquidación: para cerrar un trámite Aprobado el pago debe estar en "Trámite Liquidado".'
                     : 'Debes registrar al menos "Abono Inicial Realizado" para guardar en esta etapa.'}
+                </div>
+              )}
+
+              {mensajeAvance && (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                    mensajeAvance.tipo === 'exito'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-red-50 border-red-200 text-[#fa0101]'
+                  }`}
+                >
+                  {mensajeAvance.texto}
                 </div>
               )}
 
@@ -1230,9 +1332,14 @@ export default function DetalleProspecto({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-2xl p-4">
-                <p className="text-xs font-bold text-[#00006a]">Familiares / Beneficiarios</p>
+                <p className="text-xs font-bold text-[#00006a]">Beneficiarios activos</p>
                 <p className="text-2xl font-black text-[#00006a] mt-1">
-                  {familiaresRawLista.length || 1}
+                  {familiaresActivos.length}{' '}
+                  {familiaresParseados.length > familiaresActivos.length && (
+                    <span className="text-xs font-semibold text-slate-500">
+                      de {familiaresParseados.length} registrados
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4">
@@ -1382,16 +1489,30 @@ export default function DetalleProspecto({
               {familiaresParseados.map((persona, idx) => (
                 <div
                   key={`${persona.raw}-${idx}`}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
+                  className={`border rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs transition-opacity ${
+                    persona.activo
+                      ? 'bg-white border-slate-200'
+                      : 'bg-slate-50 border-slate-200/80 opacity-75'
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center font-black text-sm shrink-0">
+                      <div
+                        className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                          persona.activo
+                            ? 'bg-[#00006a]/10 text-[#00006a]'
+                            : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
                         {persona.nombre.slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-black text-base text-[#00006a] break-words">
+                          <p
+                            className={`font-black text-base break-words ${
+                              persona.activo ? 'text-[#00006a]' : 'text-slate-500 line-through'
+                            }`}
+                          >
                             {persona.nombre}
                           </p>
                           {persona.parentesco && (
@@ -1404,6 +1525,11 @@ export default function DetalleProspecto({
                               ? 'Ambas (Visa y Pasaporte)'
                               : persona.tramite}
                           </span>
+                          {!persona.activo && (
+                            <span className="bg-slate-200 text-slate-700 text-[11px] font-black px-2.5 py-0.5 rounded-full">
+                              No continúa
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500 mt-0.5">
                           Beneficiario #{idx + 1}
@@ -1411,16 +1537,33 @@ export default function DetalleProspecto({
                       </div>
                     </div>
 
-                    {!persona.esFallback && familiaresRawLista.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={guardandoFamiliar}
-                        onClick={() => void eliminarFamiliar(idx, persona.etiquetaCorta)}
-                        className="text-slate-400 hover:text-[#fa0101] text-xs font-bold px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-                        title="Quitar familiar"
-                      >
-                        Quitar
-                      </button>
+                    {!persona.esFallback && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={guardandoFamiliar}
+                          onClick={() => void toggleEstadoFamiliar(idx, persona)}
+                          className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                            persona.activo
+                              ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                        >
+                          {persona.activo ? 'No continúa' : 'Reactivar'}
+                        </button>
+
+                        {familiaresRawLista.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={guardandoFamiliar}
+                            onClick={() => void eliminarFamiliar(idx, persona.etiquetaCorta)}
+                            className="text-slate-400 hover:text-[#fa0101] text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                            title="Quitar familiar"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -1770,26 +1913,41 @@ export default function DetalleProspecto({
                   </p>
                   <div className="space-y-2">
                     {familiaresParseados.map((persona) => {
-                      const marcado = beneficiariosSeleccionados.includes(persona.etiquetaCorta);
+                      const marcado =
+                        persona.activo && beneficiariosSeleccionados.includes(persona.etiquetaCorta);
                       return (
                         <label
                           key={persona.raw}
-                          className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
-                            marcado
-                              ? 'bg-[#00006a]/[0.04] border-[#00006a]/40'
-                              : 'bg-white border-slate-200 hover:bg-slate-50'
+                          className={`flex items-center gap-3 p-3.5 rounded-xl border transition-colors ${
+                            !persona.activo
+                              ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                              : marcado
+                              ? 'bg-[#00006a]/[0.04] border-[#00006a]/40 cursor-pointer'
+                              : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
                           }`}
                         >
                           <input
                             type="checkbox"
+                            disabled={!persona.activo}
                             checked={marcado}
                             onChange={() => toggleBeneficiario(persona.etiquetaCorta)}
                             className="w-4 h-4 accent-[#00006a] shrink-0"
                           />
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 break-words">
-                              {persona.etiquetaCorta}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p
+                                className={`text-sm font-bold break-words ${
+                                  persona.activo ? 'text-slate-900' : 'text-slate-500 line-through'
+                                }`}
+                              >
+                                {persona.etiquetaCorta}
+                              </p>
+                              {!persona.activo && (
+                                <span className="bg-slate-200 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                  No continúa
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500">
                               {persona.pais}
                               {persona.estado && persona.estado !== 'Sin especificar'
