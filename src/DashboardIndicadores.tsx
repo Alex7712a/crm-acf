@@ -60,7 +60,9 @@ const normalizarTexto = (valor?: string | null): string =>
 
 const coincideEtapa = (estadoActual: string | null | undefined, aliases: string[]): boolean => {
   const limpio = normalizarTexto(estadoActual);
-  return aliases.some((alias) => limpio === normalizarTexto(alias) || limpio.includes(normalizarTexto(alias)));
+  return aliases.some(
+    (alias) => limpio === normalizarTexto(alias) || limpio.includes(normalizarTexto(alias))
+  );
 };
 
 export default function DashboardIndicadores() {
@@ -74,7 +76,7 @@ export default function DashboardIndicadores() {
       const [{ data: dataProspectos, error: errP }, { data: dataPerfiles, error: errU }] =
         await Promise.all([
           supabase.from('prospectos').select('*, actividades(*)'),
-          supabase.from('perfiles').select('*')
+          supabase.from('perfiles').select('*'),
         ]);
 
       if (errP) throw errP;
@@ -97,14 +99,21 @@ export default function DashboardIndicadores() {
   const totalProspectos = prospectos.length;
 
   const esFinalizado = (p: Prospecto) =>
-    coincideEtapa(p.estado, ['Finalizado', 'Trámite Finalizado', 'Tramite Finalizado']);
+    coincideEtapa(p.estado, [
+      'Finalizado',
+      'Trámite Finalizado',
+      'Tramite Finalizado',
+      'Primer_Pago',
+      'Venta_Concretada',
+      'Venta concretada',
+    ]);
 
   const esPerdido = (p: Prospecto) =>
     normalizarTexto(p.resultado_tramite) === 'denegado' ||
     coincideEtapa(p.estado, ['No_Interesado', 'No interesado', 'Perdido']);
 
   const esEnAgenda = (p: Prospecto) =>
-    coincideEtapa(p.estado, ['En Pausa / Agenda', 'En Pausa', 'Agenda']);
+    coincideEtapa(p.estado, ['En Pausa / Agenda', 'En Pausa', 'Agenda', 'Seguimiento']);
 
   const ventasCerradas = prospectos.filter((p) => esFinalizado(p) && !esPerdido(p)).length;
   const ventasPerdidas = prospectos.filter((p) => esPerdido(p)).length;
@@ -166,44 +175,60 @@ export default function DashboardIndicadores() {
     normalizarTexto(p.estatus_pago).includes('liquidado')
   ).length;
 
-  // --- EMBUDO DE CONVERSIÓN POR ETAPA ---
+  // --- EMBUDO DE CONVERSIÓN POR ETAPA (6 ETAPAS OFICIALES ACF) ---
   const etapasBase = [
     {
       clave: 'etapa_1',
-      nombre: '1. Contactos / Informes',
-      aliases: ['Contactos / Informes', 'Nuevos', 'Contacto'],
-      color: 'bg-[#00006a]'
+      nombre: '1. Prospecto asignado',
+      aliases: ['1. Prospecto asignado', 'Prospecto_Asignado', 'Nuevos', 'Contactos / Informes'],
+      color: 'bg-[#00006a]',
     },
     {
       clave: 'etapa_2',
-      nombre: '2. Asesoría / Documentos',
-      aliases: ['Asesoría / Documentos', 'Asesoria / Documentos', 'Asesoria'],
-      color: 'bg-blue-700'
+      nombre: '2. Primer contacto',
+      aliases: ['2. Primer contacto', 'Primer_Contacto', 'Contactados'],
+      color: 'bg-sky-600',
     },
     {
       clave: 'etapa_3',
-      nombre: '3. Prospectos (Primer Pago)',
-      aliases: ['Prospectos (Primer Pago)', 'Primer Pago', 'Primer_Pago'],
-      color: 'bg-indigo-600'
+      nombre: '3. Presentación del servicio',
+      aliases: [
+        '3. Presentación del servicio',
+        'Presentacion',
+        'Asesoria',
+        'Asesoría / Documentos',
+      ],
+      color: 'bg-indigo-600',
     },
     {
       clave: 'etapa_4',
-      nombre: '4. Seguimiento General',
-      aliases: ['Seguimiento General', 'Seguimiento'],
-      color: 'bg-sky-600'
+      nombre: '4. Seguimiento comercial',
+      aliases: ['4. Seguimiento comercial', 'Seguimiento', 'En Pausa / Agenda'],
+      color: 'bg-amber-500',
     },
     {
       clave: 'etapa_5',
-      nombre: '5. Cita de Cierre',
-      aliases: ['Cita de Cierre', 'Cita_Cierre', 'Cierre'],
-      color: 'bg-[#fa0101]'
+      nombre: '5. Pendiente de pago inicial',
+      aliases: [
+        '5. Pendiente de pago inicial',
+        'Pendiente_Contratacion',
+        'Pendientes de contratación',
+        'Cita_Cierre',
+      ],
+      color: 'bg-[#fa0101]',
     },
     {
       clave: 'etapa_6',
-      nombre: '6. Trámite Finalizado',
-      aliases: ['Trámite Finalizado', 'Tramite Finalizado', 'Finalizado'],
-      color: 'bg-emerald-600'
-    }
+      nombre: '6. Venta concretada',
+      aliases: [
+        '6. Venta concretada',
+        'Primer_Pago',
+        'Venta_Concretada',
+        'Venta concretada',
+        'Finalizado',
+      ],
+      color: 'bg-emerald-600',
+    },
   ];
 
   const embudo: EtapaEmbudo[] = etapasBase.map((etapa) => {
@@ -215,7 +240,7 @@ export default function DashboardIndicadores() {
       nombre: etapa.nombre,
       cantidad,
       porcentaje,
-      color: etapa.color
+      color: etapa.color,
     };
   });
 
@@ -246,7 +271,7 @@ export default function DashboardIndicadores() {
         enAgenda: 0,
         cerradas: 0,
         perdidas: 0,
-        conversion: 0
+        conversion: 0,
       });
     }
 
@@ -269,71 +294,83 @@ export default function DashboardIndicadores() {
   const tablaVendedores: ResumenVendedor[] = Array.from(mapaVendedores.values())
     .map((v) => ({
       ...v,
-      conversion: v.asignados > 0 ? Math.round((v.cerradas / v.asignados) * 100) : 0
+      conversion: v.asignados > 0 ? Math.round((v.cerradas / v.asignados) * 100) : 0,
     }))
     .sort((a, b) => b.asignados - a.asignados);
 
   return (
-    <div className="p-8 w-full flex flex-col flex-1 bg-slate-50">
+    <div className="p-4 sm:p-8 w-full max-w-[1600px] mx-auto flex flex-col flex-1 bg-[#f8fafc]">
       {/* Encabezado */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 pb-4 border-b border-slate-200">
         <div>
-          <h1 className="text-2xl font-black text-[#00006a]">
-            📈 Dashboard Administrativo e Indicadores
+          <h1 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
+            Dashboard Administrativo e Indicadores
           </h1>
-          <p className="text-slate-600 text-sm mt-1">
-            Análisis en tiempo real del embudo comercial, seguimientos pendientes y desempeño por vendedor.
+          <p className="text-slate-600 text-xs sm:text-sm mt-1">
+            Análisis en tiempo real del embudo comercial de 6 etapas, seguimientos y desempeño por asesor.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => void cargarIndicadores()}
-          className="bg-[#00006a] hover:bg-blue-900 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer"
+          className="w-full md:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer"
         >
-          🔄 Actualizar Indicadores
+          Actualizar Indicadores
         </button>
       </div>
 
       {cargando ? (
         <div className="text-center py-16 text-slate-500 font-bold">
-          ⏳ Calculando métricas y embudo comercial...
+          Calculando métricas y embudo comercial...
         </div>
       ) : (
         <div className="flex flex-col gap-6">
           {/* FILA 1: TARJETAS KPI PRINCIPALES */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-              <p className="text-xs font-bold text-slate-500 uppercase">Total Prospectos</p>
-              <p className="text-3xl font-black text-[#00006a] mt-2">{totalProspectos}</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs">
+              <p className="text-[11px] font-bold text-slate-500 uppercase">Total Prospectos</p>
+              <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-2">
+                {totalProspectos}
+              </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                {enPausaAgenda} en pausa / agenda
+                {enPausaAgenda} en seguimiento / agenda
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-              <p className="text-xs font-bold text-slate-500 uppercase">En Trámite Activo</p>
-              <p className="text-3xl font-black text-blue-700 mt-2">{prospectosActivos}</p>
-              <p className="text-[11px] text-slate-500 mt-1">Avanzando en Kanban</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs">
+              <p className="text-[11px] font-bold text-slate-500 uppercase">En Trámite Activo</p>
+              <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-2">
+                {prospectosActivos}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Avanzando en embudo</p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-emerald-200 shadow-sm">
-              <p className="text-xs font-bold text-emerald-700 uppercase">Ventas Cerradas</p>
-              <p className="text-3xl font-black text-emerald-600 mt-2">{ventasCerradas}</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200 shadow-2xs">
+              <p className="text-[11px] font-bold text-emerald-700 uppercase">Ventas Concretadas</p>
+              <p className="text-2xl sm:text-3xl font-black text-emerald-600 mt-2">
+                {ventasCerradas}
+              </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                {ventasPerdidas} denegadas / perdidas
+                {ventasPerdidas} no interesados / cerrados
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-indigo-200 shadow-sm">
-              <p className="text-xs font-bold text-indigo-700 uppercase">Tasa Conversión</p>
-              <p className="text-3xl font-black text-indigo-700 mt-2">{tasaConversion}%</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-indigo-200 shadow-2xs">
+              <p className="text-[11px] font-bold text-indigo-700 uppercase">Tasa Conversión</p>
+              <p className="text-2xl sm:text-3xl font-black text-indigo-700 mt-2">
+                {tasaConversion}%
+              </p>
               <p className="text-[11px] text-slate-500 mt-1">Prospectos a cierre</p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-red-200 shadow-sm">
-              <p className="text-xs font-bold text-red-700 uppercase">Seguimientos Urgentes</p>
-              <p className="text-3xl font-black text-[#fa0101] mt-2">{seguimientosUrgentes}</p>
+            <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl p-4 sm:p-5 border border-red-200 shadow-2xs">
+              <p className="text-[11px] font-bold text-[#fa0101] uppercase">
+                Seguimientos Urgentes
+              </p>
+              <p className="text-2xl sm:text-3xl font-black text-[#fa0101] mt-2">
+                {seguimientosUrgentes}
+              </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {sinContactoReciente} sin contacto (+14 días)
               </p>
@@ -343,18 +380,18 @@ export default function DashboardIndicadores() {
           {/* FILA 2: EMBUDO DE CONVERSIÓN + ESTADO DE PAGOS */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Embudo Visual */}
-            <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+            <div className="lg:col-span-2 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs">
               <div className="flex flex-wrap justify-between items-center gap-2 mb-5">
                 <div>
                   <h2 className="text-base font-extrabold text-[#00006a]">
-                    🔻 Embudo de Conversión por Etapa
+                    Embudo de Conversión por Etapa (6 Etapas)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Distribución actual de prospectos para detectar etapas con mayor concentración o estancamiento.
+                    Distribución actual de prospectos desde asignación inicial hasta venta concretada.
                   </p>
                 </div>
                 <span className="text-xs font-bold bg-blue-50 text-[#00006a] px-3 py-1 rounded-full">
-                  En Pausa / Agenda: {enPausaAgenda}
+                  En seguimiento / agenda: {enPausaAgenda}
                 </span>
               </div>
 
@@ -371,13 +408,11 @@ export default function DashboardIndicadores() {
                       <div
                         className={`${item.color} h-6 rounded-lg transition-all flex items-center px-2.5`}
                         style={{
-                          width: `${Math.max(item.porcentaje, item.cantidad > 0 ? 8 : 0)}%`
+                          width: `${Math.max(item.porcentaje, item.cantidad > 0 ? 8 : 0)}%`,
                         }}
                       >
                         {item.cantidad > 0 && (
-                          <span className="text-[11px] font-bold text-white">
-                            {item.cantidad}
-                          </span>
+                          <span className="text-[11px] font-bold text-white">{item.cantidad}</span>
                         )}
                       </div>
                     </div>
@@ -387,28 +422,28 @@ export default function DashboardIndicadores() {
             </div>
 
             {/* Resumen de Pagos y Salud del Seguimiento */}
-            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs flex flex-col justify-between gap-4">
               <div>
                 <h2 className="text-base font-extrabold text-[#00006a] mb-1">
-                  💰 Salud de Pagos y Cartera
+                  Salud de Pagos y Cartera
                 </h2>
                 <p className="text-xs text-slate-500 mb-4">
-                  Control financiero de prospectos registrados.
+                  Control financiero de prospectos y clientes registrados.
                 </p>
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between p-3 rounded-xl bg-red-50 border border-red-100">
-                    <span className="text-xs font-bold text-red-800">❌ Pendiente de Pago</span>
-                    <span className="text-lg font-black text-red-700">{pagosPendientes}</span>
+                    <span className="text-xs font-bold text-[#fa0101]">Pendiente de Pago</span>
+                    <span className="text-lg font-black text-[#fa0101]">{pagosPendientes}</span>
                   </div>
 
                   <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-100">
-                    <span className="text-xs font-bold text-amber-800">💵 Abono Inicial</span>
+                    <span className="text-xs font-bold text-amber-800">Apartado / Abono Inicial</span>
                     <span className="text-lg font-black text-amber-700">{conAbonoInicial}</span>
                   </div>
 
                   <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-100">
-                    <span className="text-xs font-bold text-emerald-800">✅ Liquidado</span>
+                    <span className="text-xs font-bold text-emerald-800">Liquidado</span>
                     <span className="text-lg font-black text-emerald-700">{liquidados}</span>
                   </div>
                 </div>
@@ -424,9 +459,9 @@ export default function DashboardIndicadores() {
           </div>
 
           {/* FILA 3: RENDIMIENTO POR VENDEDOR */}
-          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs">
             <h2 className="text-base font-extrabold text-[#00006a] mb-1">
-              👥 Desempeño por Vendedor
+              Desempeño por Vendedor
             </h2>
             <p className="text-xs text-slate-500 mb-4">
               Comparativa de prospectos asignados, activos, en agenda y tasa de conversión por responsable.
@@ -438,9 +473,9 @@ export default function DashboardIndicadores() {
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
-                    <tr className="bg-[#00006a] text-white text-xs uppercase">
+                    <tr className="bg-[#00006a] text-white text-xs uppercase whitespace-nowrap">
                       <th className="py-3 px-4 rounded-tl-xl">Vendedor / Responsable</th>
                       <th className="py-3 px-4 text-center">Asignados</th>
                       <th className="py-3 px-4 text-center">Activos</th>
@@ -453,11 +488,13 @@ export default function DashboardIndicadores() {
                   <tbody className="text-xs divide-y divide-slate-100">
                     {tablaVendedores.map((v) => (
                       <tr key={v.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-bold text-slate-800">{v.nombre}</td>
+                        <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
+                          {v.nombre}
+                        </td>
                         <td className="py-3 px-4 text-center font-bold text-[#00006a]">
                           {v.asignados}
                         </td>
-                        <td className="py-3 px-4 text-center text-blue-700 font-semibold">
+                        <td className="py-3 px-4 text-center text-[#00006a] font-semibold">
                           {v.activos}
                         </td>
                         <td className="py-3 px-4 text-center text-amber-700 font-semibold">
@@ -466,7 +503,7 @@ export default function DashboardIndicadores() {
                         <td className="py-3 px-4 text-center text-emerald-700 font-bold">
                           {v.cerradas}
                         </td>
-                        <td className="py-3 px-4 text-center text-red-600 font-semibold">
+                        <td className="py-3 px-4 text-center text-[#fa0101] font-semibold">
                           {v.perdidas}
                         </td>
                         <td className="py-3 px-4 text-center">

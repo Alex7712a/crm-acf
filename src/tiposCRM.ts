@@ -70,6 +70,7 @@ export interface ProspectoCRM {
 
 export interface EtapaComercialConfig {
   id: string;
+  paso: number;
   aliases: string[];
   titulo: string;
   corto: string;
@@ -77,43 +78,71 @@ export interface EtapaComercialConfig {
   bordeColumna: string;
 }
 
+/**
+ * 6 etapas oficiales del Área Comercial (responsabilidad de los vendedores)
+ */
 export const ETAPAS_COMERCIALES: EtapaComercialConfig[] = [
   {
     id: 'Nuevos',
-    aliases: ['Nuevos', 'Contactos / Informes', 'Nuevo sin contactar'],
-    titulo: '1. Nuevos',
-    corto: 'Nuevo',
+    paso: 1,
+    aliases: [
+      'Nuevos',
+      'Prospecto_Asignado',
+      'Prospecto asignado',
+      'Contactos / Informes',
+      'Nuevo sin contactar',
+    ],
+    titulo: '1. Prospecto asignado',
+    corto: 'Asignado',
     badgeClass: 'bg-blue-50 text-[#00006a] border-blue-200',
     bordeColumna: 'border-t-[#00006a]',
   },
   {
-    id: 'Contactados',
-    aliases: ['Contactados', 'Asesoria', 'Asesoría / Documentos'],
-    titulo: '2. Contactados',
-    corto: 'Contactado',
+    id: 'Primer_Contacto',
+    paso: 2,
+    aliases: ['Primer_Contacto', 'Primer contacto', 'Contactados'],
+    titulo: '2. Primer contacto',
+    corto: 'Primer contacto',
     badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
     bordeColumna: 'border-t-sky-600',
   },
   {
+    id: 'Presentacion',
+    paso: 3,
+    aliases: ['Presentacion', 'Presentación del servicio', 'Asesoria', 'Asesoría / Documentos'],
+    titulo: '3. Presentación del servicio',
+    corto: 'Presentación',
+    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    bordeColumna: 'border-t-indigo-600',
+  },
+  {
     id: 'Seguimiento',
+    paso: 4,
     aliases: ['Seguimiento', 'Seguimiento comercial', 'En Pausa / Agenda'],
-    titulo: '3. Seguimiento comercial',
+    titulo: '4. Seguimiento comercial',
     corto: 'Seguimiento',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     bordeColumna: 'border-t-amber-500',
   },
   {
     id: 'Pendiente_Contratacion',
-    aliases: ['Pendiente_Contratacion', 'Pendientes de contratación', 'Cita_Cierre'],
-    titulo: '4. Pendientes de contratación',
-    corto: 'Por contratar',
-    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-    bordeColumna: 'border-t-indigo-600',
+    paso: 5,
+    aliases: [
+      'Pendiente_Contratacion',
+      'Pendiente de pago inicial',
+      'Pendientes de contratación',
+      'Cita_Cierre',
+    ],
+    titulo: '5. Pendiente de pago inicial',
+    corto: 'Pago inicial',
+    badgeClass: 'bg-red-50 text-[#fa0101] border-red-200',
+    bordeColumna: 'border-t-[#fa0101]',
   },
   {
     id: 'Primer_Pago',
-    aliases: ['Primer_Pago', 'Ventas concretadas', 'Venta_Concretada'],
-    titulo: '5. Ventas concretadas',
+    paso: 6,
+    aliases: ['Primer_Pago', 'Venta_Concretada', 'Venta concretada', 'Ventas concretadas'],
+    titulo: '6. Venta concretada',
     corto: 'Venta concretada',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     bordeColumna: 'border-t-emerald-600',
@@ -195,9 +224,51 @@ export const OBJECIONES_PRINCIPALES = [
 ];
 
 /**
- * Limpia nombres de registros antiguos que incluían banderas (🇺🇸), prefijos ("us ")
- * o sufijos "(Trae a Mamá: ...)" para mostrar siempre un nombre profesional y limpio.
+ * Extrae el primer nombre limpio del usuario para saludos personalizados.
  */
+export function obtenerPrimerNombre(nombreCompleto?: string | null): string {
+  const limpio = (nombreCompleto || '').trim();
+  if (!limpio) return 'Equipo';
+  if (limpio.includes('@')) {
+    const base = limpio.split('@')[0].split(/[._-]/)[0] || 'Equipo';
+    return base.charAt(0).toUpperCase() + base.slice(1).toLowerCase();
+  }
+  const primero = limpio.split(/\s+/)[0] || 'Equipo';
+  return primero.charAt(0).toUpperCase() + primero.slice(1);
+}
+
+/**
+ * Genera el saludo dinámico según la hora local del dispositivo.
+ */
+export function obtenerSaludoHorario(nombreCompleto?: string | null): {
+  saludo: string;
+  primerNombre: string;
+  franja: 'manana' | 'tarde' | 'noche';
+} {
+  const hora = new Date().getHours();
+  const primerNombre = obtenerPrimerNombre(nombreCompleto);
+
+  if (hora >= 5 && hora < 12) {
+    return {
+      saludo: `Buenos días, ${primerNombre}`,
+      primerNombre,
+      franja: 'manana',
+    };
+  }
+  if (hora >= 12 && hora < 19) {
+    return {
+      saludo: `Buenas tardes, ${primerNombre}`,
+      primerNombre,
+      franja: 'tarde',
+    };
+  }
+  return {
+    saludo: `Buenas noches, ${primerNombre}`,
+    primerNombre,
+    franja: 'noche',
+  };
+}
+
 export function limpiarNombreVisible(nombre?: string | null): string {
   if (!nombre) return 'Sin nombre';
   let limpio = nombre
@@ -210,7 +281,6 @@ export function limpiarNombreVisible(nombre?: string | null): string {
 
   if (!limpio) return nombre.trim();
 
-  // Si todo viene en MAYÚSCULAS sostenidas, formatearlo a Nombre Propio
   const soloLetras = limpio.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]/g, '');
   if (soloLetras.length >= 4 && soloLetras === soloLetras.toUpperCase()) {
     limpio = limpio
@@ -223,9 +293,6 @@ export function limpiarNombreVisible(nombre?: string | null): string {
   return limpio;
 }
 
-/**
- * Devuelve un nombre compacto para badges y tablas (ej. "Alexander Ramírez").
- */
 export function obtenerNombreCortoAsesor(nombre?: string | null): string {
   const limpio = (nombre || '').trim();
   if (!limpio) return 'Equipo ACF';
@@ -235,10 +302,6 @@ export function obtenerNombreCortoAsesor(nombre?: string | null): string {
   return `${partes[0]} ${partes[1]}`;
 }
 
-/**
- * Normaliza el estado de EE. UU. (ej. "california" -> "California") para que siempre
- * coincida con las opciones del selector y luzca uniforme.
- */
 export function normalizarEstadoEEUU(valor?: string | null): string {
   const limpio = (valor || '').trim();
   if (!limpio) return '';
@@ -465,10 +528,6 @@ export interface ResumenHitosPago {
   claseTexto: string;
 }
 
-/**
- * Fuente única de verdad para el progreso de pagos de un prospecto/cliente.
- * Evita contradicciones entre tarjetas, encabezado y cotizador.
- */
 export function obtenerResumenPago(
   p: ProspectoCRM,
   overridePagado?: number,
@@ -482,9 +541,10 @@ export function obtenerResumenPago(
   const inicioTramite = solicitantes * TARIFAS_ACF.MONTO_GESTION_POR_PERSONA;
 
   let pagado =
-    overridePagado !== undefined ? Math.max(0, overridePagado) : Math.max(0, Number(p.pagos_confirmados) || 0);
+    overridePagado !== undefined
+      ? Math.max(0, overridePagado)
+      : Math.max(0, Number(p.pagos_confirmados) || 0);
 
-  // Sincronización con registros previos que tenían estatus_pago pero pagos_confirmados = 0
   if (overridePagado === undefined && pagado === 0) {
     if (p.estatus_pago === 'Liquidado' && total > 0) {
       pagado = total;
@@ -520,7 +580,6 @@ export function obtenerResumenPago(
     claseTexto = 'text-amber-700';
   }
 
-  // Porcentaje visual exacto para la barra de 3 hitos (0%, 20%, 55%, 100%)
   let porcentajeBarra = 0;
   if (pasoAlcanzado === 3) {
     porcentajeBarra = 100;
@@ -570,7 +629,8 @@ export function clasificarUrgencia(
   if (esClienteContratado(p)) return 'contratado';
 
   const etapaId = normalizarEtapaId(p.estado);
-  const fechaSeg = extraerFechaYYYYMMDD(p.proximo_seguimiento) || extraerFechaYYYYMMDD(fechaFallback);
+  const fechaSeg =
+    extraerFechaYYYYMMDD(p.proximo_seguimiento) || extraerFechaYYYYMMDD(fechaFallback);
   const hoy = obtenerHoyLocalISO();
 
   if (fechaSeg) {

@@ -1,6 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { supabase } from './supabase';
 import CompletarExpedienteModal from './CompletarExpedienteModal';
+import BanderaPais from './BanderaPais';
 import {
   abrirVistaPreviaPDF,
   descargarCotizacionPDF,
@@ -23,12 +24,15 @@ import {
   formatearFechaCorta,
   formatearFechaHora,
   formatearMonedaUSD,
+  limpiarNombreVisible,
+  normalizarEstadoEEUU,
   normalizarEtapaId,
   obtenerConfigEtapa,
   obtenerFamiliaresDeProspecto,
   obtenerHoyLocalISO,
   obtenerPaisLimpio,
   obtenerPrecioTarifa,
+  obtenerResumenPago,
   serializarFamiliaresTexto,
   type CotizacionGuardada,
   type FamiliarDetalle,
@@ -85,9 +89,12 @@ export default function DetalleProspecto({
   );
   const [datosLocales, setDatosLocales] = useState<ProspectoCRM>(prospecto);
   const [modalExpedienteAbierto, setModalExpedienteAbierto] = useState(false);
+  const [telefonoCopiado, setTelefonoCopiado] = useState(false);
 
   // Avance comercial (General)
-  const [etapa, setEtapa] = useState(normalizarEtapaId(prospecto.estado));
+  const [etapa, setEtapa] = useState(
+    esClienteContratado(prospecto) ? 'Primer_Pago' : normalizarEtapaId(prospecto.estado)
+  );
   const [resultadoAcercamiento, setResultadoAcercamiento] = useState('Sin contactar');
   const [prioridad, setPrioridad] = useState(prospecto.prioridad || 'Por determinar');
   const [objecion, setObjecion] = useState(prospecto.objecion_principal || 'Por determinar');
@@ -106,7 +113,7 @@ export default function DetalleProspecto({
   const [famPais, setFamPais] = useState<'México' | 'Guatemala'>('México');
   const [famEstado, setFamEstado] = useState(ESTADOS_MEXICO[0]);
   const [famEdad, setFamEdad] = useState('');
-  const [famDestino, setFamDestino] = useState(prospecto.titular_estado_eeuu || '');
+  const [famDestino, setFamDestino] = useState(normalizarEstadoEEUU(prospecto.titular_estado_eeuu));
   const [famVisaAntes, setFamVisaAntes] = useState('Por confirmar');
   const [famPasaporte, setFamPasaporte] = useState('Por confirmar');
   const [famEstadoEeuuAntes, setFamEstadoEeuuAntes] = useState('Por confirmar');
@@ -145,9 +152,7 @@ export default function DetalleProspecto({
   const [estadoContratacion, setEstadoContratacion] = useState(
     prospecto.estado_contratacion || 'Pendiente de contratación'
   );
-  const [pagosConfirmadosInput, setPagosConfirmadosInput] = useState(
-    String(Number(prospecto.pagos_confirmados) || 0)
-  );
+  const [pagosConfirmadosInput, setPagosConfirmadosInput] = useState('0');
   const [mostrandoHistorialCot, setMostrandoHistorialCot] = useState(false);
   const [guardandoCotizacion, setGuardandoCotizacion] = useState(false);
   const [mensajeCotizacion, setMensajeCotizacion] = useState<{
@@ -173,15 +178,22 @@ export default function DetalleProspecto({
 
   useEffect(() => {
     setDatosLocales(prospecto);
-    setEtapa(
-      prospecto.estado === 'No_Interesado'
-        ? 'No_Interesado'
-        : normalizarEtapaId(prospecto.estado)
-    );
+    const etapaIni = esClienteContratado(prospecto)
+      ? 'Primer_Pago'
+      : prospecto.estado === 'No_Interesado'
+      ? 'No_Interesado'
+      : normalizarEtapaId(prospecto.estado);
+    setEtapa(etapaIni);
     setPrioridad(prospecto.prioridad || 'Por determinar');
     setObjecion(prospecto.objecion_principal || 'Por determinar');
-    setEstadoContratacion(prospecto.estado_contratacion || 'Pendiente de contratación');
-    setPagosConfirmadosInput(String(Number(prospecto.pagos_confirmados) || 0));
+    setFamDestino(normalizarEstadoEEUU(prospecto.titular_estado_eeuu));
+
+    const pagoIni = obtenerResumenPago(prospecto);
+    setEstadoContratacion(
+      prospecto.estado_contratacion ||
+        (pagoIni.pagado > 0 ? 'Pago inicial confirmado' : 'Pendiente de contratación')
+    );
+    setPagosConfirmadosInput(String(pagoIni.pagado));
     setMensajeAvance(null);
     setMensajeCotizacion(null);
 
@@ -213,13 +225,17 @@ export default function DetalleProspecto({
     void cargarBitacora(prospecto.id);
   }, [prospecto]);
 
+  const nombreTitularLimpio = limpiarNombreVisible(datosLocales.nombre_cliente);
+  const estadoEeuuNormalizado = normalizarEstadoEEUU(datosLocales.titular_estado_eeuu);
   const familiares = obtenerFamiliaresDeProspecto(datosLocales);
   const familiaresActivos = familiares.filter((f) => f.estado_contratacion !== 'No continúa');
   const paisPrincipal = obtenerPaisLimpio(datosLocales);
   const esCliente = esClienteContratado(datosLocales);
   const prioEstilo = estiloPrioridad(datosLocales.prioridad);
-  const etapaActualConfig = obtenerConfigEtapa(datosLocales.estado);
+  const etapaEfectivaId = esCliente ? 'Primer_Pago' : normalizarEtapaId(datosLocales.estado);
+  const etapaActualConfig = obtenerConfigEtapa(etapaEfectivaId);
   const valorPotencial = calcularValorPotencial(datosLocales);
+  const resumenPagoActual = obtenerResumenPago(datosLocales);
 
   const ultimaActividad = actividades[0] || null;
   const fechaUltimoContacto =
@@ -232,10 +248,17 @@ export default function DetalleProspecto({
 
   const linkWADirecto = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola ${datosLocales.nombre_cliente}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite migratorio.`,
+    `Hola ${nombreTitularLimpio}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite migratorio.`,
     datosLocales.nacionalidad
   );
   const linkLlamada = generarEnlaceLlamada(datosLocales.telefono);
+
+  const copiarTelefono = () => {
+    if (!datosLocales.telefono) return;
+    void navigator.clipboard.writeText(datosLocales.telefono);
+    setTelefonoCopiado(true);
+    setTimeout(() => setTelefonoCopiado(false), 2000);
+  };
 
   // ======================================================
   // CÁLCULOS OFICIALES DE COTIZACIÓN ACF
@@ -267,6 +290,13 @@ export default function DetalleProspecto({
   const saldoPendienteUSD = Math.max(0, valorPropuestaUSD - pagosConfirmadosNum);
   const comisionPotencialUSD = numCotizados * TARIFAS_ACF.COMISION_POR_PERSONA;
 
+  const resumenTrackerCotizacion = obtenerResumenPago(
+    datosLocales,
+    pagosConfirmadosNum,
+    numCotizados,
+    valorPropuestaUSD
+  );
+
   const referenciaPDF = `ACF-${datosLocales.id.slice(0, 6).toUpperCase()}`;
   const historialCotizaciones: CotizacionGuardada[] = Array.isArray(datosLocales.cotizaciones)
     ? datosLocales.cotizaciones
@@ -277,7 +307,7 @@ export default function DetalleProspecto({
   const personasParaPDF =
     listaCotizados.length > 0
       ? listaCotizados.map((f) => {
-          const nombre = `${f.nombres} ${f.apellidos}`.trim();
+          const nombre = limpiarNombreVisible(`${f.nombres} ${f.apellidos}`.trim());
           const base = `${f.parentesco}: ${nombre}`;
           if (tipoCotizacion === 'varios') {
             const serv = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
@@ -286,14 +316,14 @@ export default function DetalleProspecto({
           }
           return base;
         })
-      : [datosLocales.nombre_cliente];
+      : [nombreTitularLimpio];
 
   const servicioResumenPDF =
     tipoCotizacion === 'varios' ? 'Cotización personalizada por solicitante' : catalogoActual.nombre;
 
   const datosPDF = {
     idReferencia: referenciaPDF,
-    nombreCliente: datosLocales.nombre_cliente,
+    nombreCliente: nombreTitularLimpio,
     telefono: datosLocales.telefono,
     servicio: servicioResumenPDF,
     personasIncluidas: personasParaPDF,
@@ -310,21 +340,73 @@ export default function DetalleProspecto({
 
   const linkWACotizacion = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola, le saludamos de *Amor Cruzando Fronteras.* \n\n` +
+    `Hola, le saludamos de *Amor Cruzando Fronteras.*\n\n` +
       `Hemos preparado su cotización para *${servicioResumenPDF}* (${numCotizados} ${
         numCotizados === 1 ? 'solicitante' : 'solicitantes'
       }).\n\n` +
       `*Total de servicios:* ${formatearMonedaUSD(valorPropuestaUSD)}\n` +
-      `*Pago inicial requerido:* ${formatearMonedaUSD(pagoInicialRequeridoUSD)}\n` +
-      `*Monto requerido para gestionar:* ${formatearMonedaUSD(montoGestionRequeridoUSD)}\n` +
+      `*Pago inicial / apartado:* ${formatearMonedaUSD(pagoInicialRequeridoUSD)}\n` +
+      `*Monto para iniciar trámite:* ${formatearMonedaUSD(montoGestionRequeridoUSD)}\n` +
       `*Referencia:* ${referenciaPDF}\n\n` +
       `Enseguida le compartimos el documento PDF con todos los detalles. Estamos a sus órdenes.`,
     datosLocales.nacionalidad
   );
 
   // ======================================================
-  // ACCIONES DE GUARDADO
+  // ACCIONES DE ETAPA, FAMILIARES, ACTIVIDADES Y COTIZACIÓN
   // ======================================================
+  const cambiarEtapaRapida = async (nuevaEtapaId: string) => {
+    setEtapa(nuevaEtapaId);
+    setMensajeAvance(null);
+    setGuardandoAvance(true);
+    try {
+      const esVentaConcretada = nuevaEtapaId === 'Primer_Pago';
+      const payload: Record<string, unknown> = { estado: nuevaEtapaId };
+
+      if (esVentaConcretada) {
+        payload.estatus_pago = 'Abono_Inicial';
+        payload.estado_contratacion = 'Pago inicial confirmado';
+        if ((Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0) {
+          payload.pagos_confirmados = pagoInicialRequeridoUSD;
+        }
+      }
+
+      const { error } = await supabase.from('prospectos').update(payload).eq('id', datosLocales.id);
+      if (error) throw error;
+
+      const pagoActualizado =
+        esVentaConcretada && (Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0
+          ? pagoInicialRequeridoUSD
+          : datosLocales.pagos_confirmados;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        estado: nuevaEtapaId,
+        estatus_pago: esVentaConcretada ? 'Abono_Inicial' : prev.estatus_pago,
+        estado_contratacion: esVentaConcretada
+          ? 'Pago inicial confirmado'
+          : prev.estado_contratacion,
+        pagos_confirmados: pagoActualizado,
+      }));
+      if (esVentaConcretada && pagoActualizado) {
+        setPagosConfirmadosInput(String(pagoActualizado));
+      }
+
+      onActualizado();
+      setMensajeAvance({
+        tipo: 'exito',
+        texto: `Etapa actualizada a "${obtenerConfigEtapa(nuevaEtapaId).titulo}".`,
+      });
+    } catch (error: unknown) {
+      setMensajeAvance({
+        tipo: 'error',
+        texto: `No se pudo cambiar la etapa: ${obtenerMensajeError(error)}`,
+      });
+    } finally {
+      setGuardandoAvance(false);
+    }
+  };
+
   const guardarAvanceComercial = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     setMensajeAvance(null);
@@ -368,6 +450,11 @@ export default function DetalleProspecto({
         ]);
       }
 
+      const pagoActualizado =
+        esVentaConcretada && (Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0
+          ? pagoInicialRequeridoUSD
+          : datosLocales.pagos_confirmados;
+
       setDatosLocales((prev) => ({
         ...prev,
         estado: etapa,
@@ -377,7 +464,11 @@ export default function DetalleProspecto({
         estado_contratacion: esVentaConcretada
           ? 'Pago inicial confirmado'
           : prev.estado_contratacion,
+        pagos_confirmados: pagoActualizado,
       }));
+      if (esVentaConcretada && pagoActualizado) {
+        setPagosConfirmadosInput(String(pagoActualizado));
+      }
 
       await cargarBitacora(datosLocales.id);
       onActualizado();
@@ -406,7 +497,7 @@ export default function DetalleProspecto({
     setFamPais(paisDef);
     setFamEstado(paisDef === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]);
     setFamEdad('');
-    setFamDestino(datosLocales.titular_estado_eeuu || '');
+    setFamDestino(estadoEeuuNormalizado);
     setFamVisaAntes('Por confirmar');
     setFamPasaporte('Por confirmar');
     setFamEstadoEeuuAntes('Por confirmar');
@@ -423,12 +514,12 @@ export default function DetalleProspecto({
   const abrirEditarFamiliar = (f: FamiliarDetalle) => {
     setFamiliarEditandoId(f.id);
     setFamParentesco(f.parentesco || 'Familiar');
-    setFamNombres(f.nombres);
-    setFamApellidos(f.apellidos);
+    setFamNombres(limpiarNombreVisible(f.nombres));
+    setFamApellidos(limpiarNombreVisible(f.apellidos));
     setFamPais(f.pais === 'Guatemala' ? 'Guatemala' : 'México');
     setFamEstado(f.estado || ESTADOS_MEXICO[0]);
     setFamEdad(f.edad || '');
-    setFamDestino(f.destino_eeuu || datosLocales.titular_estado_eeuu || '');
+    setFamDestino(normalizarEstadoEEUU(f.destino_eeuu) || estadoEeuuNormalizado);
     setFamVisaAntes(f.solicito_visa_antes || 'Por confirmar');
     setFamPasaporte(f.cuenta_pasaporte || 'Por confirmar');
     setFamEstadoEeuuAntes(f.estado_en_eeuu_antes || 'Por confirmar');
@@ -487,12 +578,12 @@ export default function DetalleProspecto({
     const nuevoObjeto: FamiliarDetalle = {
       id: familiarEditandoId || `fam-${Date.now()}`,
       parentesco: famParentesco,
-      nombres: famNombres.trim(),
-      apellidos: famApellidos.trim(),
+      nombres: limpiarNombreVisible(famNombres.trim()),
+      apellidos: limpiarNombreVisible(famApellidos.trim()),
       pais: famPais,
       estado: famEstado,
       edad: famEdad.trim(),
-      destino_eeuu: famDestino,
+      destino_eeuu: normalizarEstadoEEUU(famDestino),
       solicito_visa_antes: famVisaAntes,
       cuenta_pasaporte: famPasaporte,
       estado_en_eeuu_antes: famEstadoEeuuAntes,
@@ -564,7 +655,7 @@ export default function DetalleProspecto({
         updateProspecto.objecion_principal = actObjecion;
       }
       if (normalizarEtapaId(datosLocales.estado) === 'Nuevos' && actResultado !== 'Sin respuesta') {
-        updateProspecto.estado = 'Contactados';
+        updateProspecto.estado = 'Primer_Contacto';
       }
 
       const { error: updErr } = await supabase
@@ -651,7 +742,6 @@ export default function DetalleProspecto({
         .eq('id', datosLocales.id);
       if (error) throw error;
 
-      // Registrar en bitácora si se guardó como enviada o contratada
       await supabase.from('actividades').insert([
         {
           prospecto_id: datosLocales.id,
@@ -679,13 +769,14 @@ export default function DetalleProspecto({
             ? 'Abono_Inicial'
             : 'Pendiente',
       }));
+      setEtapa(etapaSiguiente || 'Nuevos');
 
       await cargarBitacora(datosLocales.id);
       onActualizado();
       setMensajeCotizacion({
         tipo: 'exito',
         texto: confirmaVenta
-          ? 'Cotización y pago inicial guardados. El prospecto pasó a Ventas concretadas (Cliente).'
+          ? 'Cotización y pago inicial guardados. El prospecto pasó a Venta concretada (Cliente).'
           : 'Cotización guardada correctamente en el historial del expediente.',
       });
     } catch (error: unknown) {
@@ -722,7 +813,6 @@ export default function DetalleProspecto({
     }
   };
 
-  // Filtrado de actividades
   const actividadesFiltradas = actividades
     .filter((act) => {
       if (filtroTipoAct !== 'Todas' && act.tipo_interaccion !== filtroTipoAct) return false;
@@ -736,7 +826,7 @@ export default function DetalleProspecto({
     });
 
   return (
-    <div className="p-3 sm:p-6 bg-[#f8fafc] min-h-full max-w-[1500px] mx-auto w-full">
+    <div className="p-3 sm:p-6 pb-24 lg:pb-6 bg-[#f8fafc] min-h-full max-w-[1500px] mx-auto w-full">
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-5">
         {/* ======================================================
             ENCABEZADO COMPARTIDO DEL EXPEDIENTE
@@ -760,7 +850,7 @@ export default function DetalleProspecto({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight break-words">
-                    {datosLocales.nombre_cliente}
+                    {nombreTitularLimpio}
                   </h2>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wide ${
@@ -777,47 +867,59 @@ export default function DetalleProspecto({
                       Expediente incompleto
                     </span>
                   ) : (
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${prioEstilo.clase}`}>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${prioEstilo.clase}`}
+                    >
                       Prioridad {prioEstilo.etiqueta.toLowerCase()}
                     </span>
                   )}
                 </div>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  {!datosLocales.expediente_completo
-                    ? `Prospecto nuevo · ${paisPrincipal}`
-                    : `${datosLocales.tipo_tramite || 'Visa de Turista'} · ${paisPrincipal}`}
-                </p>
+
+                {/* Servicio + Bandera real con escudo */}
+                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 mt-1 flex-wrap">
+                  <span className="font-medium">
+                    {!datosLocales.expediente_completo
+                      ? 'Prospecto nuevo'
+                      : datosLocales.tipo_tramite || 'Visa de Turista'}
+                  </span>
+                  <span className="text-slate-300">·</span>
+                  <span className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded-md font-semibold text-slate-700">
+                    <BanderaPais pais={paisPrincipal} tamano="sm" mostrarNombre />
+                  </span>
+                </div>
               </div>
             </div>
 
-            {/* Acciones rápidas superiores */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* 4 Botones alineados en una sola fila en PC */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-2 shrink-0">
               {linkWADirecto && (
                 <a
                   href={linkWADirecto}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
                 >
-                  WhatsApp
+                  <span>WhatsApp</span>
                 </a>
               )}
 
               {linkLlamada && (
                 <a
                   href={linkLlamada}
-                  className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                 >
-                  Llamar
+                  <span>Llamar</span>
                 </a>
               )}
 
               <button
                 type="button"
                 onClick={() => setModalExpedienteAbierto(true)}
-                className="inline-flex items-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
-                {datosLocales.expediente_completo ? 'Editar expediente' : 'Completar expediente'}
+                <span>
+                  {datosLocales.expediente_completo ? 'Editar expediente' : 'Completar expediente'}
+                </span>
               </button>
 
               <button
@@ -826,10 +928,60 @@ export default function DetalleProspecto({
                   setPestana('historial');
                   setMostrandoFormActividad(true);
                 }}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                + Registrar actividad
+                <span>+ Actividad</span>
               </button>
+            </div>
+          </div>
+
+          {/* Barra interactiva de 6 etapas del Área Comercial */}
+          <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5">
+            <div className="flex items-center justify-between gap-2 mb-2 px-1">
+              <span className="text-[11px] font-black text-[#00006a] uppercase tracking-wider">
+                Etapa comercial ({etapaActualConfig.paso} de 6) — Clic para avanzar
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
+                {etapaActualConfig.titulo}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+              {ETAPAS_COMERCIALES.map((col) => {
+                const esActual = etapaEfectivaId === col.id;
+                const completada = etapaActualConfig.paso > col.paso;
+                const esCierreVerde = col.id === 'Primer_Pago';
+
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    disabled={guardandoAvance}
+                    onClick={() => void cambiarEtapaRapida(col.id)}
+                    className={`px-2.5 py-2 rounded-xl text-xs font-bold text-left transition-all cursor-pointer border flex items-center gap-1.5 ${
+                      esActual
+                        ? esCierreVerde
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-[#00006a] text-white border-[#00006a] shadow-xs'
+                        : completada
+                        ? 'bg-blue-50/80 text-[#00006a] border-blue-200 hover:border-[#00006a]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-[#00006a]/40 hover:text-[#00006a]'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                        esActual
+                          ? 'bg-white/20 text-white'
+                          : completada
+                          ? 'bg-[#00006a] text-white'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {completada ? '✓' : col.paso}
+                    </span>
+                    <span className="truncate">{col.corto}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -867,7 +1019,6 @@ export default function DetalleProspecto({
             ====================================================== */}
         {pestana === 'general' && (
           <div className="space-y-5">
-            {/* Banner amarillo de Expediente incompleto */}
             {!datosLocales.expediente_completo && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -891,12 +1042,12 @@ export default function DetalleProspecto({
               </div>
             )}
 
-            {/* Barra de 4 KPIs */}
+            {/* Barra de 4 KPIs sincronizada */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Etapa comercial</p>
                 <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5">
-                  {!datosLocales.expediente_completo && normalizarEtapaId(datosLocales.estado) === 'Nuevos'
+                  {!datosLocales.expediente_completo && etapaEfectivaId === 'Nuevos'
                     ? 'Nuevo sin contactar'
                     : etapaActualConfig.corto}
                 </p>
@@ -919,13 +1070,8 @@ export default function DetalleProspecto({
               </div>
               <div className="lg:border-l lg:border-slate-200 lg:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Estado de pago</p>
-                <p
-                  className={`text-sm sm:text-base font-black mt-0.5 ${
-                    esCliente ? 'text-emerald-700' : 'text-slate-900'
-                  }`}
-                >
-                  {datosLocales.estado_contratacion ||
-                    (esCliente ? 'Pago inicial confirmado' : 'Pendiente de contratación')}
+                <p className={`text-sm sm:text-base font-black mt-0.5 ${resumenPagoActual.claseTexto}`}>
+                  {resumenPagoActual.etiquetaEstado}
                 </p>
               </div>
             </div>
@@ -942,23 +1088,46 @@ export default function DetalleProspecto({
                   <div className="py-2.5 flex justify-between gap-3">
                     <span className="font-bold text-slate-500">Titular</span>
                     <span className="font-bold text-slate-900 text-right">
-                      {datosLocales.nombre_cliente}
+                      {nombreTitularLimpio}
                     </span>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="py-2.5 flex justify-between items-center gap-3">
                     <span className="font-bold text-slate-500">Teléfono / WhatsApp</span>
-                    <span className="font-bold text-emerald-700 text-right">
-                      {datosLocales.telefono || 'Sin registrar'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-emerald-700">
+                        {datosLocales.telefono || 'Sin registrar'}
+                      </span>
+                      {datosLocales.telefono && (
+                        <button
+                          type="button"
+                          onClick={copiarTelefono}
+                          className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                        >
+                          {telefonoCopiado ? '✓ Copiado' : 'Copiar'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="py-2.5 flex justify-between items-center gap-3">
                     <span className="font-bold text-slate-500">País de los solicitantes</span>
-                    <span className="font-bold text-slate-800 text-right">{paisPrincipal}</span>
+                    <BanderaPais
+                      pais={paisPrincipal}
+                      tamano="sm"
+                      mostrarNombre
+                      className="font-bold text-slate-800"
+                    />
                   </div>
-                  <div className="py-2.5 flex justify-between gap-3">
+                  <div className="py-2.5 flex justify-between items-center gap-3">
                     <span className="font-bold text-slate-500">Estado en EE. UU.</span>
-                    <span className="font-bold text-slate-800 text-right">
-                      {datosLocales.titular_estado_eeuu || 'Por confirmar'}
+                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 text-right">
+                      {estadoEeuuNormalizado ? (
+                        <>
+                          <BanderaPais pais="EE. UU." tamano="sm" />
+                          <span>{estadoEeuuNormalizado}</span>
+                        </>
+                      ) : (
+                        'Por confirmar'
+                      )}
                     </span>
                   </div>
                   <div className="py-2.5 flex justify-between gap-3">
@@ -1207,7 +1376,7 @@ export default function DetalleProspecto({
               </button>
             </div>
 
-            {/* Barra resumen */}
+            {/* Barra resumen con banderas reales */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes activos</p>
@@ -1215,17 +1384,30 @@ export default function DetalleProspecto({
               </div>
               <div className="sm:border-l sm:border-slate-200 sm:pl-4">
                 <p className="text-xs font-semibold text-slate-500">País de residencia</p>
-                <p className="text-base font-black text-slate-900 mt-0.5">{paisPrincipal}</p>
+                <div className="mt-1">
+                  <BanderaPais
+                    pais={paisPrincipal}
+                    tamano="md"
+                    mostrarNombre
+                    className="text-base font-black text-slate-900"
+                  />
+                </div>
               </div>
               <div className="sm:border-l sm:border-slate-200 sm:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Destino en EE. UU.</p>
-                <p className="text-base font-black text-slate-900 mt-0.5">
-                  {datosLocales.titular_estado_eeuu || 'Por confirmar'}
-                </p>
+                <div className="mt-1 flex items-center gap-1.5 text-base font-black text-slate-900">
+                  {estadoEeuuNormalizado ? (
+                    <>
+                      <BanderaPais pais="EE. UU." tamano="md" />
+                      <span>{estadoEeuuNormalizado}</span>
+                    </>
+                  ) : (
+                    <span>Por confirmar</span>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Formulario agregar / editar familiar */}
             {mostrandoFormFamiliar && (
               <form
                 onSubmit={guardarFamiliar}
@@ -1451,7 +1633,6 @@ export default function DetalleProspecto({
               </form>
             )}
 
-            {/* Tarjetas detalladas de familiares */}
             {familiares.length === 0 ? (
               <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 text-center space-y-3">
                 <p className="text-sm text-slate-500">
@@ -1468,7 +1649,8 @@ export default function DetalleProspecto({
             ) : (
               <div className="space-y-4">
                 {familiares.map((fam) => {
-                  const nombreCompleto = `${fam.nombres} ${fam.apellidos}`.trim();
+                  const nombreCompleto = limpiarNombreVisible(`${fam.nombres} ${fam.apellidos}`.trim());
+                  const destinoFam = normalizarEstadoEEUU(fam.destino_eeuu) || estadoEeuuNormalizado;
                   const iniciales = `${(fam.nombres[0] || 'F').toUpperCase()}${(
                     fam.apellidos[0] ||
                     fam.nombres[1] ||
@@ -1514,7 +1696,6 @@ export default function DetalleProspecto({
                             </div>
                           </div>
 
-                          {/* Botones de estado / edición */}
                           <div className="flex flex-wrap items-center gap-2">
                             {!inactivo && (
                               <button
@@ -1571,25 +1752,31 @@ export default function DetalleProspecto({
                           </div>
                         </div>
 
-                        {/* Fila 1 de datos */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs sm:text-sm">
                           <div>
                             <p className="text-[11px] font-semibold text-slate-500">
                               País de residencia
                             </p>
-                            <p className="font-bold text-slate-900 mt-0.5">{fam.pais}</p>
+                            <div className="mt-1">
+                              <BanderaPais
+                                pais={fam.pais}
+                                tamano="sm"
+                                mostrarNombre
+                                className="font-bold text-slate-900"
+                              />
+                            </div>
                           </div>
                           <div>
                             <p className="text-[11px] font-semibold text-slate-500">
                               {fam.pais === 'Guatemala' ? 'Departamento' : 'Estado'}
                             </p>
-                            <p className="font-bold text-slate-900 mt-0.5">
+                            <p className="font-bold text-slate-900 mt-1">
                               {fam.estado || 'Por confirmar'}
                             </p>
                           </div>
                           <div>
                             <p className="text-[11px] font-semibold text-slate-500">Edad</p>
-                            <p className="font-bold text-slate-900 mt-0.5">
+                            <p className="font-bold text-slate-900 mt-1">
                               {fam.edad ? `${fam.edad} años` : 'Por confirmar'}
                             </p>
                           </div>
@@ -1597,13 +1784,19 @@ export default function DetalleProspecto({
                             <p className="text-[11px] font-semibold text-slate-500">
                               Destino en EE. UU.
                             </p>
-                            <p className="font-bold text-slate-900 mt-0.5">
-                              {fam.destino_eeuu || datosLocales.titular_estado_eeuu || 'Por confirmar'}
-                            </p>
+                            <div className="mt-1 flex items-center gap-1.5 font-bold text-slate-900">
+                              {destinoFam ? (
+                                <>
+                                  <BanderaPais pais="EE. UU." tamano="sm" />
+                                  <span>{destinoFam}</span>
+                                </>
+                              ) : (
+                                <span>Por confirmar</span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        {/* Fila 2: perfil migratorio */}
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3 border-t border-slate-100 text-xs sm:text-sm">
                           <div>
                             <p className="text-[11px] font-semibold text-slate-500">
@@ -1648,7 +1841,6 @@ export default function DetalleProspecto({
                         </div>
                       </div>
 
-                      {/* Pie de la tarjeta del familiar */}
                       <div className="bg-blue-50/50 border-t border-slate-200/80 px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-[#00006a]">
                           Servicio: Paquete {(fam.paquete || 'Completo').toLowerCase()} ·{' '}
@@ -1684,7 +1876,6 @@ export default function DetalleProspecto({
               </p>
             </div>
 
-            {/* 3 Resumen KPIs */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Actividades registradas</p>
@@ -1711,7 +1902,6 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {/* Filtros y orden */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <select
@@ -1752,7 +1942,6 @@ export default function DetalleProspecto({
               </button>
             </div>
 
-            {/* Formulario para registrar nueva actividad */}
             {mostrandoFormActividad && (
               <form
                 onSubmit={guardarActividad}
@@ -1892,7 +2081,6 @@ export default function DetalleProspecto({
               </form>
             )}
 
-            {/* Listado de actividades */}
             {cargandoActividades ? (
               <div className="py-8 flex justify-center">
                 <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#00006a]" />
@@ -1995,7 +2183,7 @@ export default function DetalleProspecto({
         )}
 
         {/* ======================================================
-            PESTAÑA 4: VENTAS Y COTIZACIÓN (TARIFAS OFICIALES ACF)
+            PESTAÑA 4: VENTAS Y COTIZACIÓN
             ====================================================== */}
         {pestana === 'ventas' && (
           <div className="space-y-5">
@@ -2054,7 +2242,7 @@ export default function DetalleProspecto({
               </div>
             )}
 
-            {/* Barra de 4 métricas de Ventas */}
+            {/* 4 Métricas de Ventas */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
@@ -2067,7 +2255,7 @@ export default function DetalleProspecto({
                 </p>
               </div>
               <div className="lg:border-l lg:border-slate-200 lg:pl-4">
-                <p className="text-xs font-semibold text-slate-500">Pago inicial requerido</p>
+                <p className="text-xs font-semibold text-slate-500">Pago inicial / apartado</p>
                 <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5">
                   {formatearMonedaUSD(pagoInicialRequeridoUSD)}
                 </p>
@@ -2082,7 +2270,6 @@ export default function DetalleProspecto({
 
             {/* Panel principal en 2 columnas */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Izquierda: Información del servicio */}
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
                 <h4 className="text-base font-black text-[#00006a]">Información del servicio</h4>
 
@@ -2172,7 +2359,9 @@ export default function DetalleProspecto({
                         const inactivo = fam.estado_contratacion === 'No continúa';
                         const incluido = !inactivo && idsIncluidos.includes(fam.id);
                         const precioIndividual = obtenerPrecioSolicitante(fam);
-                        const nombreFull = `${fam.nombres} ${fam.apellidos}`.trim();
+                        const nombreFull = limpiarNombreVisible(
+                          `${fam.nombres} ${fam.apellidos}`.trim()
+                        );
 
                         return (
                           <div
@@ -2242,7 +2431,7 @@ export default function DetalleProspecto({
                 </div>
               </div>
 
-              {/* Derecha: Resumen de cotización */}
+              {/* Derecha: Resumen de cotización con Tracker de 3 Hitos */}
               <div className="lg:col-span-5 bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
@@ -2259,6 +2448,56 @@ export default function DetalleProspecto({
                     {formatearMonedaUSD(valorPropuestaUSD)}
                   </p>
 
+                  {/* Tracker visual de hitos de pago */}
+                  {numCotizados > 0 && (
+                    <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
+                      <div className="relative flex items-center justify-between">
+                        <div className="absolute left-3 right-3 top-1/2 -translate-y-1/2 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                            style={{ width: `${resumenTrackerCotizacion.porcentajeBarra}%` }}
+                          />
+                        </div>
+                        {[1, 2, 3].map((paso) => {
+                          const ok = resumenTrackerCotizacion.pasoAlcanzado >= paso;
+                          return (
+                            <span
+                              key={paso}
+                              className={`relative z-10 w-6 h-6 rounded-full border-2 text-xs font-black flex items-center justify-center ${
+                                ok
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : 'bg-white border-slate-300 text-slate-500'
+                              }`}
+                            >
+                              {ok ? '✓' : paso}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-3 text-[11px] leading-snug pt-0.5">
+                        <div>
+                          <p className="text-slate-500 font-semibold">Apartado</p>
+                          <p className="font-black text-slate-900">
+                            ${pagoInicialRequeridoUSD.toLocaleString('en-US')}
+                          </p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-slate-500 font-semibold">Inicio trámite</p>
+                          <p className="font-black text-slate-900">
+                            ${montoGestionRequeridoUSD.toLocaleString('en-US')}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-slate-500 font-semibold">Costo total</p>
+                          <p className="font-black text-[#00006a]">
+                            ${valorPropuestaUSD.toLocaleString('en-US')}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs sm:text-sm">
                     <div className="py-2.5 flex justify-between gap-2">
                       <span className="text-slate-600">
@@ -2270,7 +2509,7 @@ export default function DetalleProspecto({
                     </div>
                     <div className="py-2.5 flex justify-between gap-2">
                       <span className="text-slate-600">
-                        Monto requerido para gestionar (${TARIFAS_ACF.MONTO_GESTION_POR_PERSONA} por persona)
+                        Monto para iniciar trámite (${TARIFAS_ACF.MONTO_GESTION_POR_PERSONA} por persona)
                       </span>
                       <span className="font-black text-slate-900">
                         {formatearMonedaUSD(montoGestionRequeridoUSD)}
@@ -2356,7 +2595,6 @@ export default function DetalleProspecto({
               </div>
             )}
 
-            {/* Botonera inferior */}
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-200">
               <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
                 <button
@@ -2402,7 +2640,50 @@ export default function DetalleProspecto({
         )}
       </div>
 
-      {/* Modal Completar / Editar expediente */}
+      {/* Barra de acciones fija inferior solo en móvil/tablet */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-lg">
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-2 text-xs font-bold">
+          {linkWADirecto ? (
+            <a
+              href={linkWADirecto}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center bg-emerald-600 text-white py-2.5 rounded-xl shadow-2xs"
+            >
+              WhatsApp
+            </a>
+          ) : (
+            <span className="flex items-center justify-center bg-slate-100 text-slate-400 py-2.5 rounded-xl">
+              WhatsApp
+            </span>
+          )}
+
+          {linkLlamada ? (
+            <a
+              href={linkLlamada}
+              className="flex items-center justify-center bg-[#00006a] text-white py-2.5 rounded-xl shadow-2xs"
+            >
+              Llamar
+            </a>
+          ) : (
+            <span className="flex items-center justify-center bg-slate-100 text-slate-400 py-2.5 rounded-xl">
+              Llamar
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setPestana('historial');
+              setMostrandoFormActividad(true);
+            }}
+            className="flex items-center justify-center bg-[#fa0101] text-white py-2.5 rounded-xl shadow-2xs cursor-pointer"
+          >
+            + Actividad
+          </button>
+        </div>
+      </div>
+
       <CompletarExpedienteModal
         isOpen={modalExpedienteAbierto}
         prospecto={datosLocales}
