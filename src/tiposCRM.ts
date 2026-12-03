@@ -148,8 +148,7 @@ export const ETAPAS_COMERCIALES: EtapaComercialConfig[] = [
 export const TARIFAS_ACF = {
   PRECIO_PAQUETE_COMPLETO: 2200,
   PRECIO_PAQUETE_BASICO: 1200,
-  PRECIO_PASAPORTE: 450,
-  PRECIO_AMBAS: 2500,
+  PRECIO_AMBAS: 2200,
   PAGO_INICIAL_POR_PERSONA: 150,
   MONTO_GESTION_POR_PERSONA: 600,
   COMISION_POR_PERSONA: 50,
@@ -167,12 +166,6 @@ export const CATALOGO_SERVICIOS_ACF = [
     tramite: 'Visa de Turista',
     paquete: 'Básico',
     precio: TARIFAS_ACF.PRECIO_PAQUETE_BASICO,
-  },
-  {
-    nombre: 'Pasaporte',
-    tramite: 'Pasaporte',
-    paquete: 'Único',
-    precio: TARIFAS_ACF.PRECIO_PASAPORTE,
   },
   {
     nombre: 'Visa y Pasaporte · Paquete completo',
@@ -218,6 +211,12 @@ export const OBJECIONES_PRINCIPALES = [
   'Dudas sobre el proceso',
   'Lo pensará más adelante',
 ];
+
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function esUUIDValido(valor?: string | null): valor is string {
+  return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
+}
 
 export function obtenerPrimerNombre(nombreCompleto?: string | null): string {
   const limpio = (nombreCompleto || '').trim();
@@ -296,15 +295,8 @@ export function normalizarEstadoEEUU(valor?: string | null): string {
   return limpio.charAt(0).toUpperCase() + limpio.slice(1);
 }
 
-export function obtenerPrecioTarifa(tramite?: string | null, paquete?: string | null): number {
-  const t = (tramite || '').toLowerCase();
+export function obtenerPrecioTarifa(_tramite?: string | null, paquete?: string | null): number {
   const p = (paquete || '').toLowerCase();
-  if (t.includes('ambas') || (t.includes('visa') && t.includes('pasaporte'))) {
-    return TARIFAS_ACF.PRECIO_AMBAS;
-  }
-  if (t.includes('pasaporte') && !t.includes('visa')) {
-    return TARIFAS_ACF.PRECIO_PASAPORTE;
-  }
   if (p.includes('básico') || p.includes('basico') || p.includes('menores')) {
     return TARIFAS_ACF.PRECIO_PAQUETE_BASICO;
   }
@@ -419,8 +411,7 @@ export function obtenerFamiliaresDeProspecto(p: ProspectoCRM): FamiliarDetalle[]
   const estadoDefault =
     p.familiar_estado ||
     (paisDefault === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]);
-  const tramiteDefault =
-    p.tipo_tramite && p.tipo_tramite !== 'Por confirmar' ? p.tipo_tramite : 'Visa de Turista';
+  const tramiteDefault = p.tipo_tramite === 'Ambas' ? 'Ambas' : 'Visa de Turista';
   const paqueteDefault =
     p.tipo_paquete && p.tipo_paquete.toLowerCase().includes('básico') ? 'Básico' : 'Completo';
   const precioDefault = obtenerPrecioTarifa(tramiteDefault, paqueteDefault);
