@@ -38,6 +38,7 @@ export default function NuevoProspectoModal({
   const [notasIniciales, setNotasIniciales] = useState('');
 
   const [asesores, setAsesores] = useState<PerfilAsesor[]>([]);
+  const [cargandoAsesores, setCargandoAsesores] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -52,18 +53,37 @@ export default function NuevoProspectoModal({
     setPaisSolicitantes('Por confirmar');
     setOrigen('Seleccionar medio');
     setNotasIniciales('');
+    setVendedorId('');
 
     const cargarAsesoresYUsuario = async () => {
+      setCargandoAsesores(true);
       try {
-        const [{ data: perfilesData }, { data: sessionData }] = await Promise.all([
-          supabase.from('perfiles').select('id, nombre_completo, nombre, email, correo'),
-          supabase.auth.getSession(),
-        ]);
+        const [{ data: perfilesData, error: perfilesErr }, { data: sessionData }] =
+          await Promise.all([
+            supabase.from('perfiles').select('id, nombre_completo, nombre, email, correo'),
+            supabase.auth.getSession(),
+          ]);
 
-        const lista = (perfilesData as PerfilAsesor[]) || [];
+        if (perfilesErr) {
+          console.error('Error consultando perfiles:', perfilesErr);
+        }
+
+        const lista: PerfilAsesor[] = [...((perfilesData as PerfilAsesor[]) || [])];
+        const user = sessionData?.session?.user;
+        const uidActual = user?.id || '';
+
+        if (uidActual && !lista.some((u) => u.id === uidActual)) {
+          const meta = user?.user_metadata || {};
+          lista.unshift({
+            id: uidActual,
+            nombre_completo:
+              meta.nombre_completo || meta.nombre || meta.full_name || user?.email || 'Asesor ACF',
+            email: user?.email || null,
+          });
+        }
+
         setAsesores(lista);
 
-        const uidActual = sessionData?.session?.user?.id || '';
         if (uidActual && lista.some((u) => u.id === uidActual)) {
           setVendedorId(uidActual);
         } else if (lista.length > 0) {
@@ -71,6 +91,8 @@ export default function NuevoProspectoModal({
         }
       } catch (err) {
         console.error('Error cargando asesores:', err);
+      } finally {
+        setCargandoAsesores(false);
       }
     };
 
@@ -129,7 +151,7 @@ export default function NuevoProspectoModal({
           notas_iniciales: notasIniciales.trim() || null,
           estado: 'Nuevos',
           tipo_tramite: 'Por confirmar',
-          tipo_paquete: null,
+          tipo_paquete: 'Por confirmar',
           estatus_pago: 'Pendiente',
           prioridad: 'Por determinar',
           objecion_principal: 'Por determinar',
@@ -170,7 +192,7 @@ export default function NuevoProspectoModal({
           </button>
         </div>
 
-        {/* Cuerpo con scroll suave en móvil */}
+        {/* Cuerpo */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4">
           {errorMsg && (
             <div className="bg-red-50 border border-red-200 text-[#fa0101] rounded-xl px-4 py-3 text-xs sm:text-sm font-bold">
@@ -279,6 +301,9 @@ export default function NuevoProspectoModal({
                 onChange={(e) => setVendedorId(e.target.value)}
                 className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00006a]/15 focus:border-[#00006a]"
               >
+                <option value="">
+                  {cargandoAsesores ? 'Cargando asesores...' : 'Seleccionar asesor'}
+                </option>
                 {asesores.map((u) => (
                   <option key={u.id} value={u.id}>
                     {obtenerEtiquetaAsesor(u)}
@@ -301,7 +326,6 @@ export default function NuevoProspectoModal({
             />
           </div>
 
-          {/* Aviso de etapa inicial */}
           <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3.5 flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
@@ -318,7 +342,6 @@ export default function NuevoProspectoModal({
             </div>
           </div>
 
-          {/* Botones */}
           <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
             <button
               type="button"
