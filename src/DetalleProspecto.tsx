@@ -1,4 +1,4 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { supabase } from './supabase';
 import CompletarExpedienteModal from './CompletarExpedienteModal';
 import BanderaPais from './BanderaPais';
@@ -85,12 +85,208 @@ function formatearUSDConDecimales(monto: number): string {
 function badgeResultadoActividad(resultado?: string | null): string {
   const r = (resultado || '').toLowerCase();
   if (r.includes('cotiz')) return 'bg-blue-50 text-[#00006a] border-blue-200';
-  if (r.includes('contact') || r.includes('asesor') || r.includes('interes') || r.includes('pago')) {
+  if (
+    r.includes('contact') ||
+    r.includes('asesor') ||
+    r.includes('interes') ||
+    r.includes('pago')
+  ) {
     return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   }
   if (r.includes('no interes')) return 'bg-red-50 text-[#fa0101] border-red-200';
   return 'bg-slate-100 text-slate-700 border-slate-200';
 }
+
+function IconoSeccion({ children }: { children: ReactNode }) {
+  return (
+    <span className="w-7 h-7 rounded-lg bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
+      {children}
+    </span>
+  );
+}
+
+const IconoUsuarioSolido = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.2 0-7.75 2.18-7.75 4.88 0 .62.5 1.12 1.12 1.12h13.26c.62 0 1.12-.5 1.12-1.12 0-2.7-3.55-4.88-7.75-4.88Z" />
+  </svg>
+);
+
+const IconoPortafolioSolido = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M9.5 4A2.5 2.5 0 0 0 7 6.5V7H5a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-8a3 3 0 0 0-3-3h-2v-.5A2.5 2.5 0 0 0 14.5 4h-5ZM9 6.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7H9v-.5Zm-.25 4.25a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-1.5 0v-3a.75.75 0 0 1 .75-.75Zm6.5 0a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-1.5 0v-3a.75.75 0 0 1 .75-.75Z"
+    />
+  </svg>
+);
+
+const IconoGraficaBarras = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="4" y="13" width="4" height="7" rx="1.2" />
+    <rect x="10" y="9" width="4" height="11" rx="1.2" />
+    <rect x="16" y="4.5" width="4" height="15.5" rx="1.2" />
+  </svg>
+);
+
+const IconoCalendario = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+    <path strokeLinecap="round" d="M8 2.5v4M16 2.5v4M3 9.5h18" />
+  </svg>
+);
+
+const IconoGrupoPersonas = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.9}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
+    />
+  </svg>
+);
+
+const IconoBolsaDinero = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.9}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M9 5.5 7.5 3h9L15 5.5m-6 0h6m-6 0C6.2 7.4 4.5 10.6 4.5 14c0 3.8 2.8 6.5 7.5 6.5s7.5-2.7 7.5-6.5c0-3.4-1.7-6.6-4.5-8.5"
+    />
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 10v7m2-5.5c0-.8-.9-1.5-2-1.5s-2 .7-2 1.5.9 1.3 2 1.5 2 .7 2 1.5-.9 1.5-2 1.5-2-.7-2-1.5"
+    />
+  </svg>
+);
+
+const IconoWhatsApp = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.95L0 24l6.3-1.65a11.86 11.86 0 0 0 5.76 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42Zm-8.46 18.33h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.74.98 1-3.64-.24-.37a9.85 9.85 0 0 1-1.52-5.27c0-5.46 4.45-9.91 9.92-9.91 2.65 0 5.14 1.03 7.01 2.91a9.85 9.85 0 0 1 2.9 7.01c0 5.47-4.45 9.88-9.92 9.88Zm5.44-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35Z" />
+  </svg>
+);
+
+const IconoTelefono = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z"
+    />
+  </svg>
+);
+
+const IconoEditar = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"
+    />
+  </svg>
+);
+
+const IconoReloj = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5v4.75l3 1.75" />
+  </svg>
+);
+
+const IconoDocumento = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"
+    />
+  </svg>
+);
+
+const IconoOjo = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"
+    />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+  </svg>
+);
+
+const IconoDescargar = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
+    />
+  </svg>
+);
 
 export default function DetalleProspecto({
   prospecto,
@@ -275,11 +471,24 @@ export default function DetalleProspecto({
       ? 'trámite de Visa de Turista y Pasaporte'
       : 'trámite de Visa de Turista';
 
-  const mensajeWADirecto = !datosLocales.expediente_completo
-    ? `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\nCon gusto le brindamos información sobre el *${textoServicioWA}*, ¿cómo podemos apoyarle?`
+  const cuerpoWADirecto = esCliente
+    ? `Nos ponemos en contacto para dar seguimiento a su expediente activo de *${textoServicioWA}* y mantenerle al tanto de los siguientes pasos de su proceso. 📋\n\n` +
+      `💬 Si tiene alguna duda o desea compartirnos algún dato adicional, puede respondernos por este medio.`
+    : !datosLocales.expediente_completo
+    ? `Gracias por su interés en nuestro servicio de *${textoServicioWA}*. 📋\n\n` +
+      `Con gusto le brindamos toda la información sobre requisitos, acompañamiento y costos. ¿Para cuántas personas sería el trámite o le gustaría agendar una breve llamada? 📞`
     : datosLocales.tipo_modelo === 'familiar_usa'
-    ? `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras* 💙❤️ para dar seguimiento al *${textoServicioWA}* de su familia.`
-    : `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras* 💙❤️ para dar seguimiento a su *${textoServicioWA}*.`;
+    ? `Nos ponemos en contacto para dar seguimiento al *${textoServicioWA}* de su familia y confirmar si tiene alguna duda sobre el proceso, requisitos o pasos para iniciar. 📋\n\n` +
+      `📅 ¿Le gustaría que coordinemos una breve llamada o le enviemos su cotización por este medio?`
+    : `Nos ponemos en contacto para dar seguimiento a su *${textoServicioWA}* y confirmar si tiene alguna duda sobre el proceso, requisitos o pasos para iniciar. 📋\n\n` +
+      `📅 ¿Le gustaría que coordinemos una breve llamada o le enviemos su cotización por este medio?`;
+
+  const mensajeWADirecto =
+    `👋 Hola ${primerNombreTitular}, le saludamos con gusto de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+    `${cuerpoWADirecto}\n\n` +
+    `🤝 Estamos a sus órdenes para acompañarle durante este proceso.\n\n` +
+    `❤️ *Amor Cruzando Fronteras*\n` +
+    `_Uniendo familias más allá de las fronteras._ ✈️`;
 
   const linkWADirecto = generarEnlaceWhatsApp(
     datosLocales.telefono,
@@ -905,7 +1114,9 @@ export default function DetalleProspecto({
 
           {soloLecturaVendedor && (
             <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-emerald-900 flex items-start gap-2.5">
-              <span className="font-black text-emerald-700 shrink-0">✓</span>
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">
+                ✓
+              </span>
               <p>
                 <span className="font-black">Venta concretada (Cliente):</span> el primer pago fue
                 confirmado y tu etapa comercial concluyó. Los pagos posteriores y el seguimiento del
@@ -916,12 +1127,10 @@ export default function DetalleProspecto({
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
-                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
-                </svg>
+              <div className="w-12 h-12 rounded-2xl bg-[#00006a]/10 text-[#00006a] border border-[#00006a]/10 flex items-center justify-center shrink-0 shadow-2xs">
+                <IconoUsuarioSolido className="w-6 h-6" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight break-words">
                     {nombreTitularLimpio}
@@ -949,15 +1158,33 @@ export default function DetalleProspecto({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 mt-1 flex-wrap">
-                  <span className="font-medium">
+                <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-600 flex-wrap">
+                  <span className="font-semibold text-slate-700">
                     {!datosLocales.expediente_completo
                       ? 'Prospecto nuevo'
                       : datosLocales.tipo_tramite || 'Visa de Turista'}
                   </span>
-                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-300">|</span>
                   <span className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded-md font-semibold text-slate-700">
                     <BanderaPais pais={paisPrincipal} tamano="sm" mostrarNombre />
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-slate-800">
+                    <IconoGrupoPersonas className="w-4 h-4 text-[#00006a]" />
+                    <span>
+                      {familiaresActivos.length > 0
+                        ? `${familiaresActivos.length} ${
+                            familiaresActivos.length === 1 ? 'solicitante' : 'solicitantes'
+                          }`
+                        : 'Por confirmar'}
+                    </span>
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="inline-flex items-center gap-1.5 font-black text-[#00006a] tabular-nums">
+                    <IconoBolsaDinero className="w-4 h-4 text-[#00006a]" />
+                    <span>
+                      {valorPotencial > 0 ? formatearMonedaUSD(valorPotencial) : 'Por determinar'}
+                    </span>
                   </span>
                 </div>
               </div>
@@ -969,8 +1196,9 @@ export default function DetalleProspecto({
                   href={linkWADirecto}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all hover:shadow-sm whitespace-nowrap"
                 >
+                  <IconoWhatsApp className="w-3.5 h-3.5" />
                   <span>WhatsApp</span>
                 </a>
               )}
@@ -980,6 +1208,7 @@ export default function DetalleProspecto({
                   href={linkLlamada}
                   className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
                 >
+                  <IconoTelefono className="w-3.5 h-3.5 text-[#00006a]" />
                   <span>Llamar</span>
                 </a>
               )}
@@ -988,8 +1217,9 @@ export default function DetalleProspecto({
                 <button
                   type="button"
                   onClick={() => setModalExpedienteAbierto(true)}
-                  className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all hover:shadow-sm cursor-pointer whitespace-nowrap"
                 >
+                  <IconoEditar className="w-3.5 h-3.5" />
                   <span>
                     {datosLocales.expediente_completo
                       ? 'Editar expediente'
@@ -1004,18 +1234,22 @@ export default function DetalleProspecto({
                   setPestana('historial');
                   setMostrandoFormActividad(true);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-blue-50/60 border border-[#00006a]/30 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>+ Actividad</span>
+                <span className="text-sm leading-none">+</span>
+                <span>Actividad</span>
               </button>
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5">
-            <div className="flex items-center justify-between gap-2 mb-2 px-1">
-              <span className="text-[11px] font-black text-[#00006a] uppercase tracking-wider">
-                Etapa comercial ({etapaActualConfig.paso} de 6)
-                {soloLecturaVendedor ? ' — Concluida' : ' — Clic para avanzar'}
+          <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3">
+            <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#00006a] uppercase tracking-wider">
+                <IconoGraficaBarras className="w-3.5 h-3.5" />
+                <span>
+                  Etapa comercial ({etapaActualConfig.paso} de 6)
+                  {soloLecturaVendedor ? ' — Concluida' : ' — Clic para avanzar'}
+                </span>
               </span>
               <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
                 {etapaActualConfig.titulo}
@@ -1066,10 +1300,26 @@ export default function DetalleProspecto({
           <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-3.5 -mx-1 px-1">
             {(
               [
-                { id: 'general', label: 'General' },
-                { id: 'familiares', label: `Familiares (${familiaresActivos.length})` },
-                { id: 'historial', label: `Historial (${actividades.length})` },
-                { id: 'ventas', label: 'Ventas y Cotización' },
+                {
+                  id: 'general',
+                  label: 'General',
+                  icono: <IconoUsuarioSolido className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'familiares',
+                  label: `Familiares (${familiaresActivos.length})`,
+                  icono: <IconoGrupoPersonas className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'historial',
+                  label: `Historial (${actividades.length})`,
+                  icono: <IconoReloj className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'ventas',
+                  label: 'Ventas y Cotización',
+                  icono: <IconoBolsaDinero className="w-3.5 h-3.5" />,
+                },
               ] as const
             ).map((tab) => {
               const activa = pestana === tab.id;
@@ -1078,13 +1328,14 @@ export default function DetalleProspecto({
                   key={tab.id}
                   type="button"
                   onClick={() => setPestana(tab.id)}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  className={`shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                     activa
                       ? 'bg-[#00006a] text-white shadow-sm'
                       : 'bg-white text-slate-600 border border-slate-200 hover:border-[#00006a]/40 hover:text-[#00006a]'
                   }`}
                 >
-                  {tab.label}
+                  {tab.icono}
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -1096,11 +1347,11 @@ export default function DetalleProspecto({
             {!datosLocales.expediente_completo && !soloLecturaVendedor && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-lg bg-amber-200/70 text-amber-800 flex items-center justify-center font-black text-sm shrink-0">
+                  <span className="w-8 h-8 rounded-xl bg-amber-200/80 text-amber-900 flex items-center justify-center font-black text-sm shrink-0">
                     !
                   </span>
                   <div>
-                    <p className="text-sm font-black text-amber-900">Expediente incompleto</p>
+                    <p className="text-sm font-black text-amber-950">Expediente incompleto</p>
                     <p className="text-xs sm:text-sm text-amber-800/90">
                       Complete la información durante la primera llamada con el prospecto.
                     </p>
@@ -1109,49 +1360,74 @@ export default function DetalleProspecto({
                 <button
                   type="button"
                   onClick={() => setModalExpedienteAbierto(true)}
-                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
+                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer shadow-xs"
                 >
                   Completar ahora
                 </button>
               </div>
             )}
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
-              <div>
-                <p className="text-xs font-semibold text-slate-500">Etapa comercial</p>
-                <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5">
-                  {!datosLocales.expediente_completo && etapaEfectivaId === 'Nuevos'
-                    ? 'Nuevo sin contactar'
-                    : etapaActualConfig.corto}
-                </p>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50/90 border border-slate-200 rounded-2xl p-4">
+              <div className="flex items-start gap-2.5">
+                <IconoSeccion>
+                  <IconoGraficaBarras className="w-3.5 h-3.5" />
+                </IconoSeccion>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Etapa comercial</p>
+                  <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5 truncate">
+                    {!datosLocales.expediente_completo && etapaEfectivaId === 'Nuevos'
+                      ? 'Nuevo sin contactar'
+                      : etapaActualConfig.corto}
+                  </p>
+                </div>
               </div>
-              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
-                <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
-                <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5">
-                  {familiaresActivos.length > 0
-                    ? `${familiaresActivos.length} ${
-                        familiaresActivos.length === 1 ? 'solicitante' : 'solicitantes'
-                      }`
-                    : 'Por confirmar'}
-                </p>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4 flex items-start gap-2.5">
+                <IconoSeccion>
+                  <IconoGrupoPersonas className="w-4 h-4" />
+                </IconoSeccion>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Solicitantes</p>
+                  <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5 truncate">
+                    {familiaresActivos.length > 0
+                      ? `${familiaresActivos.length} ${
+                          familiaresActivos.length === 1 ? 'solicitante' : 'solicitantes'
+                        }`
+                      : 'Por confirmar'}
+                  </p>
+                </div>
               </div>
-              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
-                <p className="text-xs font-semibold text-slate-500">Valor potencial</p>
-                <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5">
-                  {valorPotencial > 0 ? formatearMonedaUSD(valorPotencial) : 'Por determinar'}
-                </p>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4 flex items-start gap-2.5">
+                <IconoSeccion>
+                  <IconoBolsaDinero className="w-4 h-4" />
+                </IconoSeccion>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Valor potencial</p>
+                  <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5 tabular-nums truncate">
+                    {valorPotencial > 0 ? formatearMonedaUSD(valorPotencial) : 'Por determinar'}
+                  </p>
+                </div>
               </div>
-              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
-                <p className="text-xs font-semibold text-slate-500">Estado de pago</p>
-                <p className={`text-sm sm:text-base font-black mt-0.5 ${resumenPagoActual.claseTexto}`}>
-                  {resumenPagoActual.etiquetaEstado}
-                </p>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4 flex items-start gap-2.5">
+                <IconoSeccion>
+                  <IconoDocumento className="w-4 h-4" />
+                </IconoSeccion>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Estado de pago</p>
+                  <p
+                    className={`text-sm sm:text-base font-black mt-0.5 truncate ${resumenPagoActual.claseTexto}`}
+                  >
+                    {resumenPagoActual.etiquetaEstado}
+                  </p>
+                </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex items-center gap-2.5">
+                  <IconoSeccion>
+                    <IconoUsuarioSolido className="w-4 h-4" />
+                  </IconoSeccion>
                   <h4 className="text-sm sm:text-base font-black text-[#00006a]">
                     Información de contacto
                   </h4>
@@ -1166,14 +1442,14 @@ export default function DetalleProspecto({
                   <div className="py-2.5 flex justify-between items-center gap-3">
                     <span className="font-bold text-slate-500">Teléfono / WhatsApp</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-emerald-700">
+                      <span className="font-bold text-emerald-700 tabular-nums">
                         {datosLocales.telefono || 'Sin registrar'}
                       </span>
                       {datosLocales.telefono && (
                         <button
                           type="button"
                           onClick={copiarTelefono}
-                          className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                          className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
                         >
                           {telefonoCopiado ? '✓ Copiado' : 'Copiar'}
                         </button>
@@ -1212,7 +1488,10 @@ export default function DetalleProspecto({
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex items-center gap-2.5">
+                  <IconoSeccion>
+                    <IconoPortafolioSolido className="w-4 h-4" />
+                  </IconoSeccion>
                   <h4 className="text-sm sm:text-base font-black text-[#00006a]">
                     Información comercial
                   </h4>
@@ -1247,7 +1526,9 @@ export default function DetalleProspecto({
                   {datosLocales.notas_iniciales && (
                     <div className="py-2.5">
                       <p className="font-bold text-slate-500 mb-1">Notas iniciales</p>
-                      <p className="text-slate-700 text-xs">{datosLocales.notas_iniciales}</p>
+                      <p className="text-slate-700 text-xs leading-relaxed">
+                        {datosLocales.notas_iniciales}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -1258,7 +1539,10 @@ export default function DetalleProspecto({
               onSubmit={guardarAvanceComercial}
               className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs"
             >
-              <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+              <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex items-center gap-2.5">
+                <IconoSeccion>
+                  <IconoGraficaBarras className="w-4 h-4" />
+                </IconoSeccion>
                 <h4 className="text-sm sm:text-base font-black text-[#00006a]">Avance comercial</h4>
               </div>
               <div className="p-4 space-y-4">
@@ -1274,7 +1558,7 @@ export default function DetalleProspecto({
                         setEtapa(e.target.value);
                         setMensajeAvance(null);
                       }}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a] focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {ETAPAS_COMERCIALES.map((col) => (
                         <option key={col.id} value={col.id}>
@@ -1293,7 +1577,7 @@ export default function DetalleProspecto({
                       disabled={soloLecturaVendedor}
                       value={resultadoAcercamiento}
                       onChange={(e) => setResultadoAcercamiento(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm disabled:bg-slate-50 disabled:text-slate-500"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       <option value="Sin contactar">Sin contactar</option>
                       <option value="Contactado">Contactado</option>
@@ -1310,7 +1594,7 @@ export default function DetalleProspecto({
                       disabled={soloLecturaVendedor}
                       value={prioridad}
                       onChange={(e) => setPrioridad(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold disabled:bg-slate-50 disabled:text-slate-500"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       <option value="Por determinar">Por determinar</option>
                       <option value="Alta">Alta</option>
@@ -1327,7 +1611,7 @@ export default function DetalleProspecto({
                       disabled={soloLecturaVendedor}
                       value={objecion}
                       onChange={(e) => setObjecion(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm disabled:bg-slate-50 disabled:text-slate-500"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {OBJECIONES_PRINCIPALES.map((obj) => (
                         <option key={obj} value={obj}>
@@ -1340,13 +1624,14 @@ export default function DetalleProspecto({
 
                 {mensajeAvance && (
                   <div
-                    className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                    className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border flex items-center gap-2 ${
                       mensajeAvance.tipo === 'exito'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                         : 'bg-red-50 border-red-200 text-[#fa0101]'
                     }`}
                   >
-                    {mensajeAvance.texto}
+                    <span>{mensajeAvance.tipo === 'exito' ? '✓' : '!'}</span>
+                    <span>{mensajeAvance.texto}</span>
                   </div>
                 )}
 
@@ -1355,7 +1640,7 @@ export default function DetalleProspecto({
                     <button
                       type="submit"
                       disabled={guardandoAvance}
-                      className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                      className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all hover:shadow-sm cursor-pointer disabled:opacity-60"
                     >
                       {guardandoAvance ? 'Guardando...' : 'Guardar avance comercial'}
                     </button>
@@ -1367,6 +1652,9 @@ export default function DetalleProspecto({
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
               <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
+                  <IconoSeccion>
+                    <IconoCalendario className="w-4 h-4" />
+                  </IconoSeccion>
                   <h4 className="text-sm sm:text-base font-black text-[#00006a]">
                     Próximo seguimiento comercial
                   </h4>
@@ -1432,11 +1720,16 @@ export default function DetalleProspecto({
         {pestana === 'familiares' && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Administra a las personas que recibirán el servicio y su situación individual.
-                </p>
+              <div className="flex items-center gap-2.5">
+                <IconoSeccion>
+                  <IconoGrupoPersonas className="w-4 h-4" />
+                </IconoSeccion>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    Administra a las personas que recibirán el servicio y su situación individual.
+                  </p>
+                </div>
               </div>
               {!soloLecturaVendedor && (
                 <button
@@ -1454,7 +1747,9 @@ export default function DetalleProspecto({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes activos</p>
-                <p className="text-xl font-black text-[#00006a] mt-0.5">{familiaresActivos.length}</p>
+                <p className="text-xl font-black text-[#00006a] mt-0.5 tabular-nums">
+                  {familiaresActivos.length}
+                </p>
               </div>
               <div className="sm:border-l sm:border-slate-200 sm:pl-4">
                 <p className="text-xs font-semibold text-slate-500">País de residencia</p>
@@ -1497,7 +1792,7 @@ export default function DetalleProspecto({
                     <select
                       value={famParentesco}
                       onChange={(e) => setFamParentesco(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     >
                       <option value="Mamá">Mamá</option>
                       <option value="Papá">Papá</option>
@@ -1516,7 +1811,7 @@ export default function DetalleProspecto({
                       value={famNombres}
                       onChange={(e) => setFamNombres(e.target.value)}
                       placeholder="Ej. Elena"
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     />
                   </div>
                   <div>
@@ -1527,7 +1822,7 @@ export default function DetalleProspecto({
                       value={famApellidos}
                       onChange={(e) => setFamApellidos(e.target.value)}
                       placeholder="Ej. Cruz Hernández"
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     />
                   </div>
                   <div>
@@ -1539,7 +1834,7 @@ export default function DetalleProspecto({
                       value={famEdad}
                       onChange={(e) => setFamEdad(e.target.value)}
                       placeholder="Ej. 65"
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     />
                   </div>
                 </div>
@@ -1556,7 +1851,7 @@ export default function DetalleProspecto({
                           nuevo === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]
                         );
                       }}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     >
                       <option value="México">México</option>
                       <option value="Guatemala">Guatemala</option>
@@ -1569,7 +1864,7 @@ export default function DetalleProspecto({
                     <select
                       value={famEstado}
                       onChange={(e) => setFamEstado(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     >
                       {(famPais === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA : ESTADOS_MEXICO).map(
                         (u) => (
@@ -1587,7 +1882,7 @@ export default function DetalleProspecto({
                     <select
                       value={famDestino}
                       onChange={(e) => setFamDestino(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                     >
                       <option value="">Seleccionar</option>
                       {ESTADOS_EEUU.map((est) => (
@@ -1736,7 +2031,7 @@ export default function DetalleProspecto({
                   return (
                     <div
                       key={fam.id}
-                      className={`border rounded-2xl overflow-hidden shadow-2xs transition-opacity ${
+                      className={`border rounded-2xl overflow-hidden shadow-2xs transition-all hover:border-slate-300 ${
                         inactivo
                           ? 'bg-slate-50 border-slate-200 opacity-75'
                           : 'bg-white border-slate-200'
@@ -1803,9 +2098,10 @@ export default function DetalleProspecto({
                               <button
                                 type="button"
                                 onClick={() => abrirEditarFamiliar(fam)}
-                                className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:border-[#00006a] hover:text-[#00006a] cursor-pointer"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:border-[#00006a] hover:text-[#00006a] cursor-pointer"
                               >
-                                Editar
+                                <IconoEditar className="w-3.5 h-3.5" />
+                                <span>Editar</span>
                               </button>
 
                               <button
@@ -1919,11 +2215,14 @@ export default function DetalleProspecto({
                       </div>
 
                       <div className="bg-blue-50/50 border-t border-slate-200/80 px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[#00006a]">
-                          Servicio: Paquete {(fam.paquete || 'Completo').toLowerCase()} ·{' '}
-                          {formatearMonedaUSD(
-                            Number(fam.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
-                          )}
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[#00006a] tabular-nums">
+                          <IconoBolsaDinero className="w-3.5 h-3.5" />
+                          <span>
+                            Servicio: Paquete {(fam.paquete || 'Completo').toLowerCase()} ·{' '}
+                            {formatearMonedaUSD(
+                              Number(fam.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
+                            )}
+                          </span>
                         </span>
                         {!soloLecturaVendedor && (
                           <button
@@ -1945,17 +2244,24 @@ export default function DetalleProspecto({
 
         {pestana === 'historial' && (
           <div className="space-y-5">
-            <div>
-              <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Consulta las llamadas, mensajes, cotizaciones y acuerdos registrados en el expediente.
-              </p>
+            <div className="flex items-center gap-2.5">
+              <IconoSeccion>
+                <IconoReloj className="w-4 h-4" />
+              </IconoSeccion>
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
+                <p className="text-xs sm:text-sm text-slate-500">
+                  Consulta las llamadas, mensajes, cotizaciones y acuerdos registrados en el expediente.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Actividades registradas</p>
-                <p className="text-xl font-black text-[#00006a] mt-0.5">{actividades.length}</p>
+                <p className="text-xl font-black text-[#00006a] mt-0.5 tabular-nums">
+                  {actividades.length}
+                </p>
               </div>
               <div className="sm:border-l sm:border-slate-200 sm:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Último contacto</p>
@@ -2088,7 +2394,7 @@ export default function DetalleProspecto({
                     value={actDetalles}
                     onChange={(e) => setActDetalles(e.target.value)}
                     placeholder="Ej. Resolver dudas con su familia y confirmar interés el lunes..."
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00006a]/20 focus:border-[#00006a]"
                   />
                 </div>
 
@@ -2174,7 +2480,7 @@ export default function DetalleProspecto({
                   return (
                     <div
                       key={act.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs"
+                      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs hover:border-slate-300 transition-colors"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -2238,6 +2544,7 @@ export default function DetalleProspecto({
                               : 'bg-blue-50/70 text-[#00006a] border border-blue-100'
                           }`}
                         >
+                          <IconoCalendario className="w-3.5 h-3.5 shrink-0" />
                           <span>
                             Próximo seguimiento:{' '}
                             {formatearFechaHora(act.proximo_recontacto, act.hora_recontacto)}
@@ -2261,18 +2568,24 @@ export default function DetalleProspecto({
         {pestana === 'ventas' && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-black text-slate-900">Ventas y cotización</h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Cada persona suma $150 para apartar, $600 para iniciar trámite y $2,200 total (pasaporte incluido si no tiene).
-                </p>
+              <div className="flex items-center gap-2.5">
+                <IconoSeccion>
+                  <IconoBolsaDinero className="w-4 h-4" />
+                </IconoSeccion>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">Ventas y cotización</h3>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    Cada persona suma $150 para apartar, $600 para iniciar trámite y $2,200 total (pasaporte incluido si no tiene).
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMostrandoHistorialCot((prev) => !prev)}
-                className="w-full sm:w-auto border border-slate-300 bg-white hover:bg-slate-50 text-[#00006a] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-[#00006a] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer"
               >
-                Historial de cotizaciones ({historialCotizaciones.length})
+                <IconoDocumento className="w-4 h-4" />
+                <span>Historial de cotizaciones ({historialCotizaciones.length})</span>
               </button>
             </div>
 
@@ -2301,7 +2614,7 @@ export default function DetalleProspecto({
                           </p>
                         </div>
                         <div className="flex items-center gap-2.5">
-                          <span className="font-black text-slate-900">
+                          <span className="font-black text-slate-900 tabular-nums">
                             {formatearMonedaUSD(cot.total_usd)}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#00006a] font-bold">
@@ -2318,23 +2631,25 @@ export default function DetalleProspecto({
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
-                <p className="text-lg sm:text-xl font-black text-slate-900 mt-0.5">{numCotizados}</p>
+                <p className="text-lg sm:text-xl font-black text-slate-900 mt-0.5 tabular-nums">
+                  {numCotizados}
+                </p>
               </div>
               <div className="lg:border-l lg:border-slate-200 lg:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Valor de la propuesta</p>
-                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5">
+                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5 tabular-nums">
                   {formatearMonedaUSD(valorPropuestaUSD)}
                 </p>
               </div>
               <div className="lg:border-l lg:border-slate-200 lg:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Pago inicial / apartado</p>
-                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5">
+                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5 tabular-nums">
                   {formatearMonedaUSD(pagoInicialRequeridoUSD)}
                 </p>
               </div>
               <div className="lg:border-l lg:border-slate-200 lg:pl-4">
                 <p className="text-xs font-semibold text-slate-500">Pagos confirmados</p>
-                <p className="text-lg sm:text-xl font-black text-emerald-700 mt-0.5">
+                <p className="text-lg sm:text-xl font-black text-emerald-700 mt-0.5 tabular-nums">
                   {formatearMonedaUSD(pagosConfirmadosNum)}
                 </p>
               </div>
@@ -2342,7 +2657,12 @@ export default function DetalleProspecto({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
-                <h4 className="text-base font-black text-[#00006a]">Información del servicio</h4>
+                <div className="flex items-center gap-2.5">
+                  <IconoSeccion>
+                    <IconoPortafolioSolido className="w-4 h-4" />
+                  </IconoSeccion>
+                  <h4 className="text-base font-black text-[#00006a]">Información del servicio</h4>
+                </div>
 
                 <div className="inline-flex bg-slate-100 border border-slate-200 p-1 rounded-xl">
                   <button
@@ -2410,7 +2730,7 @@ export default function DetalleProspecto({
                           <path d="M8 11V7a4 4 0 018 0v4" />
                         </svg>
                         <div>
-                          <p className="text-sm font-black text-[#00006a] leading-tight">
+                          <p className="text-sm font-black text-[#00006a] leading-tight tabular-nums">
                             {formatearMonedaUSD(catalogoActual.precio)}
                           </p>
                           <p className="text-[10px] font-semibold text-slate-500">
@@ -2444,7 +2764,7 @@ export default function DetalleProspecto({
                         return (
                           <div
                             key={fam.id}
-                            className={`border rounded-xl p-3 flex flex-col gap-2 ${
+                            className={`border rounded-xl p-3 flex flex-col gap-2 transition-colors ${
                               inactivo
                                 ? 'bg-slate-50 border-slate-200 opacity-60'
                                 : incluido
@@ -2476,7 +2796,7 @@ export default function DetalleProspecto({
                                 </span>
                               </label>
 
-                              <span className="text-xs sm:text-sm font-black text-[#00006a] shrink-0">
+                              <span className="text-xs sm:text-sm font-black text-[#00006a] shrink-0 tabular-nums">
                                 {inactivo ? 'No continúa' : formatearMonedaUSD(precioIndividual)}
                               </span>
                             </div>
@@ -2514,6 +2834,9 @@ export default function DetalleProspecto({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      <IconoSeccion>
+                        <IconoDocumento className="w-4 h-4" />
+                      </IconoSeccion>
                       <h4 className="text-base font-black text-[#00006a]">Resumen de cotización</h4>
                       <span className="bg-blue-100 text-[#00006a] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                         {estadoCotizacionBadge}
@@ -2522,7 +2845,7 @@ export default function DetalleProspecto({
                     <span className="text-xs font-bold text-slate-500">Ref. {referenciaPDF}</span>
                   </div>
 
-                  <p className="text-3xl sm:text-4xl font-black text-[#00006a]">
+                  <p className="text-3xl sm:text-4xl font-black text-[#00006a] tabular-nums">
                     {formatearMonedaUSD(valorPropuestaUSD)}
                   </p>
 
@@ -2552,7 +2875,7 @@ export default function DetalleProspecto({
                         })}
                       </div>
 
-                      <div className="grid grid-cols-3 text-[11px] leading-snug pt-0.5">
+                      <div className="grid grid-cols-3 text-[11px] leading-snug pt-0.5 tabular-nums">
                         <div>
                           <p className="text-slate-500 font-semibold">Apartado</p>
                           <p className="font-black text-slate-900">
@@ -2575,7 +2898,7 @@ export default function DetalleProspecto({
                     </div>
                   )}
 
-                  <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs sm:text-sm">
+                  <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs sm:text-sm tabular-nums">
                     <div className="py-2.5 flex justify-between gap-2">
                       <span className="text-slate-600">
                         Pago inicial (${TARIFAS_ACF.PAGO_INICIAL_POR_PERSONA} por persona)
@@ -2646,13 +2969,13 @@ export default function DetalleProspecto({
                   disabled={soloLecturaVendedor}
                   value={pagosConfirmadosInput}
                   onChange={(e) => setPagosConfirmadosInput(e.target.value)}
-                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-black text-emerald-700 disabled:bg-slate-50 disabled:text-slate-500"
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-black text-emerald-700 tabular-nums disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </div>
 
               <div className="md:border-l md:border-slate-200 md:pl-5">
                 <p className="text-xs font-bold text-slate-500">Comisión potencial</p>
-                <p className="text-xl font-black text-[#00006a] mt-0.5">
+                <p className="text-xl font-black text-[#00006a] mt-0.5 tabular-nums">
                   {formatearMonedaUSD(comisionPotencialUSD)}
                 </p>
                 <p className="text-[11px] text-slate-500">
@@ -2663,13 +2986,14 @@ export default function DetalleProspecto({
 
             {mensajeCotizacion && (
               <div
-                className={`rounded-xl px-4 py-3 text-xs sm:text-sm font-bold border ${
+                className={`rounded-xl px-4 py-3 text-xs sm:text-sm font-bold border flex items-center gap-2 ${
                   mensajeCotizacion.tipo === 'exito'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                     : 'bg-red-50 border-red-200 text-[#fa0101]'
                 }`}
               >
-                {mensajeCotizacion.texto}
+                <span>{mensajeCotizacion.tipo === 'exito' ? '✓' : '!'}</span>
+                <span>{mensajeCotizacion.texto}</span>
               </div>
             )}
 
@@ -2679,18 +3003,20 @@ export default function DetalleProspecto({
                   type="button"
                   onClick={() => void handleVistaPreviaPDF()}
                   disabled={procesandoPDF !== null}
-                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {procesandoPDF === 'preview' ? 'Abriendo...' : 'Vista previa PDF'}
+                  <IconoOjo className="w-4 h-4" />
+                  <span>{procesandoPDF === 'preview' ? 'Abriendo...' : 'Vista previa PDF'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleDescargarPDF()}
                   disabled={procesandoPDF !== null}
-                  className="bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {procesandoPDF === 'descarga' ? 'Descargando...' : 'Descargar PDF'}
+                  <IconoDescargar className="w-4 h-4" />
+                  <span>{procesandoPDF === 'descarga' ? 'Descargando...' : 'Descargar PDF'}</span>
                 </button>
 
                 {linkWACotizacion && (
@@ -2698,9 +3024,10 @@ export default function DetalleProspecto({
                     href={linkWACotizacion}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
                   >
-                    Compartir por WhatsApp
+                    <IconoWhatsApp className="w-4 h-4" />
+                    <span>Compartir por WhatsApp</span>
                   </a>
                 )}
               </div>
@@ -2727,9 +3054,10 @@ export default function DetalleProspecto({
               href={linkWADirecto}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-center bg-emerald-600 text-white py-2.5 rounded-xl shadow-2xs"
+              className="flex items-center justify-center gap-1.5 bg-emerald-600 text-white py-2.5 rounded-xl shadow-2xs"
             >
-              WhatsApp
+              <IconoWhatsApp className="w-3.5 h-3.5" />
+              <span>WhatsApp</span>
             </a>
           ) : (
             <span className="flex items-center justify-center bg-slate-100 text-slate-400 py-2.5 rounded-xl">
@@ -2740,9 +3068,10 @@ export default function DetalleProspecto({
           {linkLlamada ? (
             <a
               href={linkLlamada}
-              className="flex items-center justify-center bg-[#00006a] text-white py-2.5 rounded-xl shadow-2xs"
+              className="flex items-center justify-center gap-1.5 bg-[#00006a] text-white py-2.5 rounded-xl shadow-2xs"
             >
-              Llamar
+              <IconoTelefono className="w-3.5 h-3.5" />
+              <span>Llamar</span>
             </a>
           ) : (
             <span className="flex items-center justify-center bg-slate-100 text-slate-400 py-2.5 rounded-xl">
@@ -2756,9 +3085,9 @@ export default function DetalleProspecto({
               setPestana('historial');
               setMostrandoFormActividad(true);
             }}
-            className="flex items-center justify-center bg-[#fa0101] text-white py-2.5 rounded-xl shadow-2xs cursor-pointer"
+            className="flex items-center justify-center gap-1 bg-[#fa0101] text-white py-2.5 rounded-xl shadow-2xs cursor-pointer"
           >
-            + Actividad
+            <span>+ Actividad</span>
           </button>
         </div>
       </div>
