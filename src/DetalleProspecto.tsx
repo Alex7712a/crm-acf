@@ -91,7 +91,6 @@ export default function DetalleProspecto({
   const [modalExpedienteAbierto, setModalExpedienteAbierto] = useState(false);
   const [telefonoCopiado, setTelefonoCopiado] = useState(false);
 
-  // Avance comercial (General)
   const [etapa, setEtapa] = useState(
     esClienteContratado(prospecto) ? 'Primer_Pago' : normalizarEtapaId(prospecto.estado)
   );
@@ -104,7 +103,6 @@ export default function DetalleProspecto({
     texto: string;
   } | null>(null);
 
-  // Familiares (Agregar / Editar inline)
   const [mostrandoFormFamiliar, setMostrandoFormFamiliar] = useState(false);
   const [familiarEditandoId, setFamiliarEditandoId] = useState<string | null>(null);
   const [famParentesco, setFamParentesco] = useState('Mamá');
@@ -122,7 +120,6 @@ export default function DetalleProspecto({
   const [famPaquete, setFamPaquete] = useState('Completo');
   const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
 
-  // Historial de contactos
   const [actividades, setActividades] = useState<Actividad[]>([]);
   const [cargandoActividades, setCargandoActividades] = useState(true);
   const [mostrandoFormActividad, setMostrandoFormActividad] = useState(false);
@@ -140,7 +137,6 @@ export default function DetalleProspecto({
   const [actCanalSig, setActCanalSig] = useState('Llamada');
   const [guardandoActividad, setGuardandoActividad] = useState(false);
 
-  // Ventas y Cotización
   const [tipoCotizacion, setTipoCotizacion] = useState<'unico' | 'varios'>('unico');
   const [servicioSeleccionado, setServicioSeleccionado] = useState<string>(
     CATALOGO_SERVICIOS_ACF[0].nombre
@@ -260,9 +256,6 @@ export default function DetalleProspecto({
     setTimeout(() => setTelefonoCopiado(false), 2000);
   };
 
-  // ======================================================
-  // CÁLCULOS OFICIALES DE COTIZACIÓN ACF
-  // ======================================================
   const catalogoActual =
     CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === servicioSeleccionado) ||
     CATALOGO_SERVICIOS_ACF[0];
@@ -334,7 +327,8 @@ export default function DetalleProspecto({
     pagoInicial: pagoInicialRequeridoUSD,
     montoGestion: montoGestionRequeridoUSD,
     pagosConfirmados: pagosConfirmadosNum,
-    condiciones: 'Liquidación: una semana antes de la cita consular.',
+    condiciones:
+      'Servicio de $2,200 USD por persona (pasaporte incluido si no tiene). $150 para apartar y $600 para iniciar trámite por persona. Liquidación: una semana antes de la cita consular.',
     asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
   };
 
@@ -352,9 +346,6 @@ export default function DetalleProspecto({
     datosLocales.nacionalidad
   );
 
-  // ======================================================
-  // ACCIONES DE ETAPA, FAMILIARES, ACTIVIDADES Y COTIZACIÓN
-  // ======================================================
   const cambiarEtapaRapida = async (nuevaEtapaId: string) => {
     setEtapa(nuevaEtapaId);
     setMensajeAvance(null);
@@ -375,7 +366,9 @@ export default function DetalleProspecto({
       if (error) throw error;
 
       const pagoActualizado =
-        esVentaConcretada && (Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0
+        esVentaConcretada &&
+        (Number(datosLocales.pagos_confirmados) || 0) === 0 &&
+        pagoInicialRequeridoUSD > 0
           ? pagoInicialRequeridoUSD
           : datosLocales.pagos_confirmados;
 
@@ -451,7 +444,9 @@ export default function DetalleProspecto({
       }
 
       const pagoActualizado =
-        esVentaConcretada && (Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0
+        esVentaConcretada &&
+        (Number(datosLocales.pagos_confirmados) || 0) === 0 &&
+        pagoInicialRequeridoUSD > 0
           ? pagoInicialRequeridoUSD
           : datosLocales.pagos_confirmados;
 
@@ -826,11 +821,8 @@ export default function DetalleProspecto({
     });
 
   return (
-    <div className="p-3 sm:p-6 pb-24 lg:pb-6 bg-[#f8fafc] min-h-full max-w-[1500px] mx-auto w-full">
+    <div className="p-3.5 sm:p-6 pb-28 lg:pb-8 bg-[#f8fafc] min-h-full max-w-7xl 2xl:max-w-[1440px] mx-auto w-full">
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-5">
-        {/* ======================================================
-            ENCABEZADO COMPARTIDO DEL EXPEDIENTE
-            ====================================================== */}
         <div className="space-y-4">
           <button
             type="button"
@@ -875,7 +867,6 @@ export default function DetalleProspecto({
                   )}
                 </div>
 
-                {/* Servicio + Bandera real con escudo */}
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 mt-1 flex-wrap">
                   <span className="font-medium">
                     {!datosLocales.expediente_completo
@@ -890,7 +881,6 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {/* 4 Botones alineados en una sola fila en PC */}
             <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-2 shrink-0">
               {linkWADirecto && (
                 <a
@@ -935,7 +925,6 @@ export default function DetalleProspecto({
             </div>
           </div>
 
-          {/* Barra interactiva de 6 etapas del Área Comercial */}
           <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5">
             <div className="flex items-center justify-between gap-2 mb-2 px-1">
               <span className="text-[11px] font-black text-[#00006a] uppercase tracking-wider">
@@ -985,7 +974,6 @@ export default function DetalleProspecto({
             </div>
           </div>
 
-          {/* Pestañas */}
           <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-3.5 -mx-1 px-1">
             {(
               [
@@ -1014,9 +1002,6 @@ export default function DetalleProspecto({
           </div>
         </div>
 
-        {/* ======================================================
-            PESTAÑA 1: GENERAL
-            ====================================================== */}
         {pestana === 'general' && (
           <div className="space-y-5">
             {!datosLocales.expediente_completo && (
@@ -1042,7 +1027,6 @@ export default function DetalleProspecto({
               </div>
             )}
 
-            {/* Barra de 4 KPIs sincronizada */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Etapa comercial</p>
@@ -1076,7 +1060,6 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {/* Tarjetas Información de contacto + Información comercial */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
                 <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
@@ -1182,7 +1165,6 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {/* Bloque Avance comercial */}
             <form
               onSubmit={guardarAvanceComercial}
               className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs"
@@ -1287,7 +1269,6 @@ export default function DetalleProspecto({
               </div>
             </form>
 
-            {/* Bloque Próximo seguimiento comercial */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
               <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1353,9 +1334,6 @@ export default function DetalleProspecto({
           </div>
         )}
 
-        {/* ======================================================
-            PESTAÑA 2: FAMILIARES
-            ====================================================== */}
         {pestana === 'familiares' && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1376,7 +1354,6 @@ export default function DetalleProspecto({
               </button>
             </div>
 
-            {/* Barra resumen con banderas reales */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes activos</p>
@@ -1864,9 +1841,6 @@ export default function DetalleProspecto({
           </div>
         )}
 
-        {/* ======================================================
-            PESTAÑA 3: HISTORIAL DE CONTACTOS
-            ====================================================== */}
         {pestana === 'historial' && (
           <div className="space-y-5">
             <div>
@@ -2182,16 +2156,13 @@ export default function DetalleProspecto({
           </div>
         )}
 
-        {/* ======================================================
-            PESTAÑA 4: VENTAS Y COTIZACIÓN
-            ====================================================== */}
         {pestana === 'ventas' && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-black text-slate-900">Ventas y cotización</h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Genera propuestas comerciales con las tarifas oficiales de ACF y registra el estado de contratación.
+                  Cada persona suma $150 para apartar, $600 para iniciar trámite y $2,200 total (pasaporte incluido si no tiene).
                 </p>
               </div>
               <button
@@ -2242,7 +2213,6 @@ export default function DetalleProspecto({
               </div>
             )}
 
-            {/* 4 Métricas de Ventas */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
@@ -2268,7 +2238,6 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {/* Panel principal en 2 columnas */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
                 <h4 className="text-base font-black text-[#00006a]">Información del servicio</h4>
@@ -2336,7 +2305,7 @@ export default function DetalleProspecto({
                             {formatearMonedaUSD(catalogoActual.precio)}
                           </p>
                           <p className="text-[10px] font-semibold text-slate-500">
-                            Tarifa oficial ACF
+                            Pasaporte incluido si no tiene
                           </p>
                         </div>
                       </div>
@@ -2431,7 +2400,6 @@ export default function DetalleProspecto({
                 </div>
               </div>
 
-              {/* Derecha: Resumen de cotización con Tracker de 3 Hitos */}
               <div className="lg:col-span-5 bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
@@ -2448,7 +2416,6 @@ export default function DetalleProspecto({
                     {formatearMonedaUSD(valorPropuestaUSD)}
                   </p>
 
-                  {/* Tracker visual de hitos de pago */}
                   {numCotizados > 0 && (
                     <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
                       <div className="relative flex items-center justify-between">
@@ -2525,12 +2492,11 @@ export default function DetalleProspecto({
                 </div>
 
                 <p className="text-xs text-slate-600 bg-white/80 border border-slate-200 rounded-xl px-3 py-2.5">
-                  Liquidación: una semana antes de la cita consular.
+                  Servicio de $2,200 USD por persona (pasaporte incluido si no tiene). Liquidación: una semana antes de la cita consular.
                 </p>
               </div>
             </div>
 
-            {/* Estado de contratación + Pagos confirmados + Comisión interna */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-center shadow-2xs">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -2640,7 +2606,6 @@ export default function DetalleProspecto({
         )}
       </div>
 
-      {/* Barra de acciones fija inferior solo en móvil/tablet */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-lg">
         <div className="max-w-md mx-auto grid grid-cols-3 gap-2 text-xs font-bold">
           {linkWADirecto ? (

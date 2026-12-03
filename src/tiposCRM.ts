@@ -51,7 +51,6 @@ export interface ProspectoCRM {
   familiar_nombre?: string | null;
   familiar_pais?: string | null;
   familiar_estado?: string | null;
-  // Campos v2
   prioridad?: string | null;
   objecion_principal?: string | null;
   expediente_completo?: boolean | null;
@@ -78,9 +77,6 @@ export interface EtapaComercialConfig {
   bordeColumna: string;
 }
 
-/**
- * 6 etapas oficiales del Área Comercial (responsabilidad de los vendedores)
- */
 export const ETAPAS_COMERCIALES: EtapaComercialConfig[] = [
   {
     id: 'Nuevos',
@@ -161,7 +157,7 @@ export const TARIFAS_ACF = {
 
 export const CATALOGO_SERVICIOS_ACF = [
   {
-    nombre: 'Visa de Turista · Paquete completo',
+    nombre: 'Visa de Turista (pasaporte incluido si no tiene)',
     tramite: 'Visa de Turista',
     paquete: 'Completo',
     precio: TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO,
@@ -223,9 +219,6 @@ export const OBJECIONES_PRINCIPALES = [
   'Lo pensará más adelante',
 ];
 
-/**
- * Extrae el primer nombre limpio del usuario para saludos personalizados.
- */
 export function obtenerPrimerNombre(nombreCompleto?: string | null): string {
   const limpio = (nombreCompleto || '').trim();
   if (!limpio) return 'Equipo';
@@ -237,9 +230,6 @@ export function obtenerPrimerNombre(nombreCompleto?: string | null): string {
   return primero.charAt(0).toUpperCase() + primero.slice(1);
 }
 
-/**
- * Genera el saludo dinámico según la hora local del dispositivo.
- */
 export function obtenerSaludoHorario(nombreCompleto?: string | null): {
   saludo: string;
   primerNombre: string;
@@ -249,24 +239,12 @@ export function obtenerSaludoHorario(nombreCompleto?: string | null): {
   const primerNombre = obtenerPrimerNombre(nombreCompleto);
 
   if (hora >= 5 && hora < 12) {
-    return {
-      saludo: `Buenos días, ${primerNombre}`,
-      primerNombre,
-      franja: 'manana',
-    };
+    return { saludo: `Buenos días, ${primerNombre}`, primerNombre, franja: 'manana' };
   }
   if (hora >= 12 && hora < 19) {
-    return {
-      saludo: `Buenas tardes, ${primerNombre}`,
-      primerNombre,
-      franja: 'tarde',
-    };
+    return { saludo: `Buenas tardes, ${primerNombre}`, primerNombre, franja: 'tarde' };
   }
-  return {
-    saludo: `Buenas noches, ${primerNombre}`,
-    primerNombre,
-    franja: 'noche',
-  };
+  return { saludo: `Buenas noches, ${primerNombre}`, primerNombre, franja: 'noche' };
 }
 
 export function limpiarNombreVisible(nombre?: string | null): string {
