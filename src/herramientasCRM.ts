@@ -33,8 +33,11 @@ export function generarEnlaceWhatsApp(
   let digitos = telefono.replace(/\D/g, '');
   if (!digitos) return null;
 
-  if (digitos.length === 10 && nacionalidad?.toLowerCase().includes('mex')) {
+  const nac = (nacionalidad || '').toLowerCase();
+  if (digitos.length === 10 && nac.includes('mex')) {
     digitos = `52${digitos}`;
+  } else if (digitos.length === 8 && nac.includes('guat')) {
+    digitos = `502${digitos}`;
   }
 
   const texto = mensaje ? `&text=${encodeURIComponent(mensaje)}` : '';
@@ -85,12 +88,12 @@ async function construirDocumentoPDF(
     limpiarTextoPDF(datos.nombreCliente)
       .replace(/\s*\(Trae a [^)]+\)\s*/i, '')
       .trim() || 'Cliente ACF';
-  const servicioLimpio = limpiarTextoPDF(datos.servicio) || 'Asesoría Migratoria';
+  const servicioLimpio = limpiarTextoPDF(datos.servicio) || 'Visa de Turista';
   const referenciaLimpia = limpiarTextoPDF(datos.idReferencia) || 'ACF-001';
   const asesorLimpio = limpiarTextoPDF(datos.asesor) || 'Equipo Amor Cruzando Fronteras';
   const condicionesLimpias =
     limpiarTextoPDF(datos.condiciones) ||
-    'Liquidación: una semana antes de la cita consular.';
+    'Servicio de $2,200 USD por persona (pasaporte incluido si no tiene). Liquidación: una semana antes de la cita consular.';
 
   const personasLimpias = datos.personasIncluidas
     .map((p) => limpiarTextoPDF(p))
@@ -316,7 +319,9 @@ async function construirDocumentoPDF(
     doc.setFontSize(9);
     doc.setTextColor(51, 65, 85);
     doc.text(
-      `Pagos confirmados: ${formatoUSD(pagosConfirmados)}   |   Saldo pendiente: ${formatoUSD(saldoPendiente)}`,
+      `Pagos confirmados: ${formatoUSD(pagosConfirmados)}   |   Saldo pendiente: ${formatoUSD(
+        saldoPendiente
+      )}`,
       margen + 4,
       y
     );

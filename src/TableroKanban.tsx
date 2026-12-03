@@ -27,6 +27,9 @@ import {
 
 interface TableroKanbanProps {
   nombreAsesor?: string;
+  esAdminProp?: boolean;
+  prospectoInicial?: ProspectoCRM | null;
+  onLimpiarProspectoInicial?: () => void;
 }
 
 interface PerfilBasico {
@@ -90,6 +93,95 @@ function IconoOjo({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
+function IconoGrupo({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
+      />
+    </svg>
+  );
+}
+
+function IconoBolsaDinero({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M9 5.5 7.5 3h9L15 5.5m-6 0h6m-6 0C6.2 7.4 4.5 10.6 4.5 14c0 3.8 2.8 6.5 7.5 6.5s7.5-2.7 7.5-6.5c0-3.4-1.7-6.6-4.5-8.5"
+      />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 10v7m2-5.5c0-.8-.9-1.5-2-1.5s-2 .7-2 1.5.9 1.3 2 1.5 2 .7 2 1.5-.9 1.5-2 1.5-2-.7-2-1.5"
+      />
+    </svg>
+  );
+}
+
+function obtenerServicioLimpio(tramite?: string | null): string {
+  if (!tramite || tramite === 'Por confirmar') return 'Por confirmar';
+  if (tramite === 'Ambas') return 'Visa de Turista y Pasaporte';
+  return tramite;
+}
+
+function construirMensajeWhatsAppTarjeta(p: ProspectoCRM): string {
+  const nombreLimpio = limpiarNombreVisible(p.nombre_cliente);
+  const primerNombre = nombreLimpio.split(/\s+/)[0] || nombreLimpio;
+  const servicio =
+    p.tipo_tramite === 'Ambas'
+      ? 'trámite de Visa de Turista y Pasaporte'
+      : 'trámite de Visa de Turista';
+
+  if (esClienteContratado(p)) {
+    return (
+      `👋 Hola ${primerNombre}, le saludamos con gusto de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+      `Nos ponemos en contacto para dar seguimiento a su expediente activo de *${servicio}* y mantenerle al tanto de los siguientes pasos. 📋\n\n` +
+      `🤝 Quedamos a sus órdenes.\n\n` +
+      `❤️ *Amor Cruzando Fronteras*\n` +
+      `_Uniendo familias más allá de las fronteras._ ✈️`
+    );
+  }
+
+  if (!p.expediente_completo) {
+    return (
+      `👋 Hola ${primerNombre}, le saludamos con gusto de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+      `Gracias por su interés en nuestro servicio de *${servicio}*. Con gusto le brindamos información sobre requisitos, acompañamiento y costos. 📋\n\n` +
+      `📞 ¿Para cuántas personas sería el trámite o le gustaría coordinar una breve llamada?\n\n` +
+      `❤️ *Amor Cruzando Fronteras*\n` +
+      `_Uniendo familias más allá de las fronteras._ ✈️`
+    );
+  }
+
+  const destinatario = p.tipo_modelo === 'familiar_usa' ? 'de su familia' : '';
+  return (
+    `👋 Hola ${primerNombre}, le saludamos con gusto de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+    `Nos ponemos en contacto para dar seguimiento al *${servicio}*${
+      destinatario ? ` ${destinatario}` : ''
+    } y confirmar si tiene alguna duda o desea avanzar con el proceso. 📋\n\n` +
+    `🤝 Quedamos atentos para apoyarle.\n\n` +
+    `❤️ *Amor Cruzando Fronteras*\n` +
+    `_Uniendo familias más allá de las fronteras._ ✈️`
+  );
+}
+
 function BarraHitosPagoMini({ resumen }: { resumen: ResumenHitosPago }) {
   if (resumen.solicitantes <= 0 || resumen.total <= 0) return null;
 
@@ -133,7 +225,7 @@ function BarraHitosPagoMini({ resumen }: { resumen: ResumenHitosPago }) {
         })}
       </div>
 
-      <div className="grid grid-cols-3 text-[10px] sm:text-[11px] leading-tight">
+      <div className="grid grid-cols-3 text-[10px] sm:text-[11px] leading-tight tabular-nums">
         <div className="text-left">
           <p className="text-slate-400 font-semibold">Apartado</p>
           <p
@@ -218,17 +310,28 @@ function bannerUrgenciaTarjeta(
   }
 }
 
-export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
+export default function TableroKanban({
+  nombreAsesor,
+  esAdminProp,
+  prospectoInicial,
+  onLimpiarProspectoInicial,
+}: TableroKanbanProps) {
   const [prospectos, setProspectos] = useState<ProspectoCRM[]>([]);
   const [mapaAsesores, setMapaAsesores] = useState<Record<string, string>>({});
   const [fechasSeguimiento, setFechasSeguimiento] = useState<Record<string, string>>({});
   const [fechasUltimoContacto, setFechasUltimoContacto] = useState<Record<string, string>>({});
 
   const [cargando, setCargando] = useState(true);
+  const [mensajeSistema, setMensajeSistema] = useState<{
+    tipo: 'error' | 'exito';
+    texto: string;
+  } | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [prospectoSeleccionado, setProspectoSeleccionado] = useState<ProspectoCRM | null>(null);
+  const [prospectoSeleccionado, setProspectoSeleccionado] = useState<ProspectoCRM | null>(
+    prospectoInicial || null
+  );
 
-  const [esAdmin, setEsAdmin] = useState(false);
+  const [esAdminDetectado, setEsAdminDetectado] = useState<boolean>(esAdminProp ?? false);
   const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
 
   const [alcanceVista, setAlcanceVista] = useState<'mios' | 'todos'>('mios');
@@ -248,9 +351,18 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   const [filasPorPagina, setFilasPorPagina] = useState(25);
   const [paginaActual, setPaginaActual] = useState(1);
 
+  const esAdmin = esAdminProp !== undefined ? esAdminProp : esAdminDetectado;
+
+  useEffect(() => {
+    if (prospectoInicial) {
+      setProspectoSeleccionado(prospectoInicial);
+    }
+  }, [prospectoInicial]);
+
   const cargarDatosPrincipales = async () => {
     try {
       setCargando(true);
+      setMensajeSistema(null);
       const {
         data: { session },
       } = await supabase.auth.getSession();
@@ -258,16 +370,16 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       const uid = session?.user?.id || null;
       setUsuarioActualId(uid);
 
-      let usuarioEsAdmin = false;
-      if (uid) {
+      let usuarioEsAdmin = esAdminProp ?? false;
+      if (uid && esAdminProp === undefined) {
         const { data: perfil } = await supabase
           .from('perfiles')
           .select('rol')
           .eq('id', uid)
           .maybeSingle();
         const rol = (perfil?.rol || '').toLowerCase();
-        usuarioEsAdmin = rol === 'admin' || rol === 'administrador';
-        setEsAdmin(usuarioEsAdmin);
+        usuarioEsAdmin = rol.includes('admin');
+        setEsAdminDetectado(usuarioEsAdmin);
       }
 
       let consultaProspectos = supabase
@@ -294,7 +406,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         const lista = resProspectos.data as ProspectoCRM[];
         setProspectos(lista);
         setProspectoSeleccionado((actual) =>
-          actual ? lista.find((item) => item.id === actual.id) || null : null
+          actual ? lista.find((item) => item.id === actual.id) || actual : null
         );
       }
 
@@ -324,6 +436,10 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       }
     } catch (error) {
       console.error('Error al cargar datos:', error);
+      setMensajeSistema({
+        tipo: 'error',
+        texto: 'No se pudieron sincronizar los prospectos. Revisa tu conexión.',
+      });
     } finally {
       setCargando(false);
     }
@@ -331,7 +447,8 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
   useEffect(() => {
     void cargarDatosPrincipales();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esAdminProp]);
 
   useEffect(() => {
     setPaginaActual(1);
@@ -357,6 +474,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
   const eliminarProspecto = async (e: MouseEvent, id: string, nombre: string) => {
     e.stopPropagation();
+    if (!esAdmin) return;
     if (
       !window.confirm(
         `¿Estás seguro de que deseas eliminar permanentemente a ${limpiarNombreVisible(
@@ -367,13 +485,21 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       return;
     }
     try {
+      setMensajeSistema(null);
       const { error } = await supabase.from('prospectos').delete().eq('id', id);
       if (error) throw error;
       setSeleccionados((prev) => prev.filter((item) => item !== id));
-      void cargarDatosPrincipales();
+      await cargarDatosPrincipales();
+      setMensajeSistema({
+        tipo: 'exito',
+        texto: `Expediente de ${limpiarNombreVisible(nombre)} eliminado correctamente.`,
+      });
     } catch (error) {
       console.error('Error al eliminar:', error);
-      alert('Hubo un error al eliminar el registro.');
+      setMensajeSistema({
+        tipo: 'error',
+        texto: 'Hubo un error al eliminar el registro.',
+      });
     }
   };
 
@@ -444,14 +570,14 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
     if (filtroPrioridad !== 'Todas' && prio !== filtroPrioridad.toLowerCase()) return false;
 
     const responsable = obtenerNombreResponsable(p);
-    if (filtroAsesor !== 'Todos' && responsable !== filtroAsesor) return false;
+    if (esAdmin && filtroAsesor !== 'Todos' && responsable !== filtroAsesor) return false;
 
     if (!termino) return true;
     return (
       limpiarNombreVisible(p.nombre_cliente).toLowerCase().includes(termino) ||
       (p.nombre_cliente || '').toLowerCase().includes(termino) ||
       (p.telefono || '').toLowerCase().includes(termino) ||
-      (p.tipo_tramite || '').toLowerCase().includes(termino) ||
+      obtenerServicioLimpio(p.tipo_tramite).toLowerCase().includes(termino) ||
       pais.toLowerCase().includes(termino) ||
       responsable.toLowerCase().includes(termino)
     );
@@ -461,7 +587,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
     (filtroPais !== 'Todos' ? 1 : 0) +
     (filtroEtapa !== 'Todas' ? 1 : 0) +
     (filtroPrioridad !== 'Todas' ? 1 : 0) +
-    (filtroAsesor !== 'Todos' ? 1 : 0);
+    (esAdmin && filtroAsesor !== 'Todos' ? 1 : 0);
 
   const hayFiltrosActivos =
     filtroUrgencia !== 'todos' || numFiltrosSelect > 0 || Boolean(busqueda.trim());
@@ -503,13 +629,17 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   };
 
   const exportarExcelCSV = () => {
+    if (!esAdmin) return;
     const fuente =
       seleccionados.length > 0
         ? prospectosFiltrados.filter((p) => seleccionados.includes(p.id))
         : prospectosFiltrados;
 
     if (fuente.length === 0) {
-      alert('No hay prospectos para exportar.');
+      setMensajeSistema({
+        tipo: 'error',
+        texto: 'No hay prospectos para exportar con los filtros actuales.',
+      });
       return;
     }
 
@@ -540,7 +670,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
         limpiarNombreVisible(p.nombre_cliente),
         p.telefono || '',
         obtenerPaisLimpio(p),
-        p.tipo_tramite || 'Por confirmar',
+        obtenerServicioLimpio(p.tipo_tramite),
         pago.solicitantes,
         pago.apartado,
         pago.inicioTramite,
@@ -569,7 +699,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
     URL.revokeObjectURL(url);
   };
 
-  if (cargando) {
+  if (cargando && !prospectoSeleccionado) {
     return (
       <div className="flex-1 flex justify-center items-center h-[70vh]">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#00006a]" />
@@ -582,7 +712,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       <DetalleProspecto
         prospecto={prospectoSeleccionado}
         nombreAsesor={nombreAsesor}
-        onVolver={() => setProspectoSeleccionado(null)}
+        esAdmin={esAdmin}
+        onVolver={() => {
+          setProspectoSeleccionado(null);
+          onLimpiarProspectoInicial?.();
+        }}
         onActualizado={() => void cargarDatosPrincipales()}
       />
     );
@@ -594,7 +728,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[#00006a]/10 text-[#00006a] shrink-0">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#00006a]/10 text-[#00006a] shrink-0">
               {franja === 'noche' ? (
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path
@@ -656,6 +790,25 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
 
       {/* Contenedor blanco principal */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 w-full">
+        {mensajeSistema && (
+          <div
+            className={`rounded-xl px-4 py-3 text-xs sm:text-sm font-bold border flex items-center justify-between gap-2 ${
+              mensajeSistema.tipo === 'exito'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-[#fa0101]'
+            }`}
+          >
+            <span>{mensajeSistema.texto}</span>
+            <button
+              type="button"
+              onClick={() => setMensajeSistema(null)}
+              className="font-black px-1.5 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Subtítulo + selector Mis prospectos / Todo el equipo */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -729,7 +882,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 </svg>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-1">{countNuevos}</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-1 tabular-nums">
+              {countNuevos}
+            </p>
           </button>
 
           <button
@@ -756,7 +911,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 </svg>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-[#fa0101] mt-1">{countVencidos}</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#fa0101] mt-1 tabular-nums">
+              {countVencidos}
+            </p>
           </button>
 
           <button
@@ -783,7 +940,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 </svg>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">{countHoy}</p>
+            <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1 tabular-nums">
+              {countHoy}
+            </p>
           </button>
 
           <button
@@ -810,14 +969,16 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 </svg>
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-1">{countProximos}</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-1 tabular-nums">
+              {countProximos}
+            </p>
           </button>
         </div>
 
-        {/* Barra de búsqueda + Filtros colapsables en móvil / completos en PC */}
+        {/* Barra de búsqueda + Filtros */}
         <div className="space-y-2.5">
           <div className="flex lg:grid lg:grid-cols-12 gap-2.5 items-center">
-            <div className="relative flex-1 lg:col-span-4">
+            <div className={`relative flex-1 ${esAdmin ? 'lg:col-span-4' : 'lg:col-span-6'}`}>
               <svg
                 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 fill="none"
@@ -901,18 +1062,20 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               <option value="Por determinar">Por determinar</option>
             </select>
 
-            <select
-              value={filtroAsesor}
-              onChange={(e) => setFiltroAsesor(e.target.value)}
-              className="hidden lg:block lg:col-span-2 border border-slate-200 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-700 font-medium focus:outline-none focus:border-[#00006a]"
-            >
-              <option value="Todos">Todos los asesores</option>
-              {asesoresDisponibles.map((asesor) => (
-                <option key={asesor} value={asesor}>
-                  {asesor}
-                </option>
-              ))}
-            </select>
+            {esAdmin && (
+              <select
+                value={filtroAsesor}
+                onChange={(e) => setFiltroAsesor(e.target.value)}
+                className="hidden lg:block lg:col-span-2 border border-slate-200 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-700 font-medium focus:outline-none focus:border-[#00006a]"
+              >
+                <option value="Todos">Todos los asesores</option>
+                {asesoresDisponibles.map((asesor) => (
+                  <option key={asesor} value={asesor}>
+                    {asesor}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {filtrosMovilAbiertos && (
@@ -953,18 +1116,20 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 <option value="Por determinar">Por determinar</option>
               </select>
 
-              <select
-                value={filtroAsesor}
-                onChange={(e) => setFiltroAsesor(e.target.value)}
-                className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs font-medium text-slate-700"
-              >
-                <option value="Todos">Todos los asesores</option>
-                {asesoresDisponibles.map((asesor) => (
-                  <option key={asesor} value={asesor}>
-                    {asesor}
-                  </option>
-                ))}
-              </select>
+              {esAdmin && (
+                <select
+                  value={filtroAsesor}
+                  onChange={(e) => setFiltroAsesor(e.target.value)}
+                  className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs font-medium text-slate-700"
+                >
+                  <option value="Todos">Todos los asesores</option>
+                  {asesoresDisponibles.map((asesor) => (
+                    <option key={asesor} value={asesor}>
+                      {asesor}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>
@@ -1029,7 +1194,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 const segFecha = obtenerFechaSeg(p);
                 const linkWA = generarEnlaceWhatsApp(
                   p.telefono,
-                  `Hola ${nombreLimpio}, te saludamos de Amor Cruzando Fronteras respecto a tu trámite migratorio.`,
+                  construirMensajeWhatsAppTarjeta(p),
                   p.nacionalidad
                 );
                 const linkTel = generarEnlaceLlamada(p.telefono);
@@ -1112,22 +1277,28 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                             <BanderaPais pais={pais} tamano="sm" mostrarNombre />
                           </span>
                           <span className="text-slate-300">·</span>
-                          <span className="font-medium">{p.tipo_tramite || 'Por confirmar'}</span>
+                          <span className="font-medium">{obtenerServicioLimpio(p.tipo_tramite)}</span>
                         </div>
                       </div>
 
                       <div className="flex items-center justify-between text-xs font-bold text-slate-800 bg-[#00006a]/[0.035] border border-[#00006a]/10 rounded-xl px-3 py-2">
-                        <span>
-                          {resumenPago.solicitantes > 0
-                            ? `${resumenPago.solicitantes} ${
-                                resumenPago.solicitantes === 1 ? 'solicitante' : 'solicitantes'
-                              }`
-                            : 'Solicitantes por confirmar'}
+                        <span className="inline-flex items-center gap-1.5">
+                          <IconoGrupo className="w-4 h-4 text-[#00006a] shrink-0" />
+                          <span>
+                            {resumenPago.solicitantes > 0
+                              ? `${resumenPago.solicitantes} ${
+                                  resumenPago.solicitantes === 1 ? 'solicitante' : 'solicitantes'
+                                }`
+                              : 'Solicitantes por confirmar'}
+                          </span>
                         </span>
-                        <span className="text-[#00006a] font-black">
-                          {resumenPago.total > 0
-                            ? formatearMonedaUSD(resumenPago.total)
-                            : 'Por determinar'}
+                        <span className="inline-flex items-center gap-1 text-[#00006a] font-black tabular-nums">
+                          <IconoBolsaDinero className="w-4 h-4 shrink-0" />
+                          <span>
+                            {resumenPago.total > 0
+                              ? formatearMonedaUSD(resumenPago.total)
+                              : 'Por determinar'}
+                          </span>
                         </span>
                       </div>
 
@@ -1282,7 +1453,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                       <h4 className="font-black text-[#00006a] text-xs sm:text-sm truncate pr-2">
                         {columna.titulo}
                       </h4>
-                      <span className="bg-white text-[#00006a] border border-slate-200 px-2.5 py-0.5 rounded-full text-xs font-black shrink-0">
+                      <span className="bg-white text-[#00006a] border border-slate-200 px-2.5 py-0.5 rounded-full text-xs font-black shrink-0 tabular-nums">
                         {tarjetas.length}
                       </span>
                     </div>
@@ -1305,7 +1476,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                           const segFecha = obtenerFechaSeg(p);
                           const linkWA = generarEnlaceWhatsApp(
                             p.telefono,
-                            `Hola ${nombreLimpio}, te saludamos de Amor Cruzando Fronteras.`,
+                            construirMensajeWhatsAppTarjeta(p),
                             p.nacionalidad
                           );
                           const linkTel = generarEnlaceLlamada(p.telefono);
@@ -1341,15 +1512,18 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                                 </div>
                               </div>
 
-                              <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 bg-slate-50 rounded-lg px-2.5 py-1.5">
-                                <span>
-                                  {resumenPago.solicitantes > 0
-                                    ? `${resumenPago.solicitantes} ${
-                                        resumenPago.solicitantes === 1 ? 'sol.' : 'sols.'
-                                      }`
-                                    : 'Por confirmar'}
+                              <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 bg-slate-50 rounded-lg px-2.5 py-1.5 tabular-nums">
+                                <span className="inline-flex items-center gap-1">
+                                  <IconoGrupo className="w-3.5 h-3.5 text-[#00006a]" />
+                                  <span>
+                                    {resumenPago.solicitantes > 0
+                                      ? `${resumenPago.solicitantes} ${
+                                          resumenPago.solicitantes === 1 ? 'sol.' : 'sols.'
+                                        }`
+                                      : 'Por confirmar'}
+                                  </span>
                                 </span>
-                                <span className="text-[#00006a]">
+                                <span className="text-[#00006a] font-black">
                                   {resumenPago.total > 0 ? formatearMonedaUSD(resumenPago.total) : '—'}
                                 </span>
                               </div>
@@ -1428,7 +1602,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 {prospectosFiltrados.length === 1
                   ? 'prospecto encontrado'
                   : 'prospectos encontrados'}
-                {seleccionados.length > 0 && (
+                {esAdmin && seleccionados.length > 0 && (
                   <span className="text-[#00006a] font-bold">
                     {' '}
                     ({seleccionados.length} seleccionado{seleccionados.length === 1 ? '' : 's'})
@@ -1436,35 +1610,39 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 )}
               </p>
 
-              <button
-                type="button"
-                onClick={exportarExcelCSV}
-                className="inline-flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-300 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                  />
-                </svg>
-                <span>Exportar Excel</span>
-              </button>
+              {esAdmin && (
+                <button
+                  type="button"
+                  onClick={exportarExcelCSV}
+                  className="inline-flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-300 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                    />
+                  </svg>
+                  <span>Exportar Excel</span>
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-              <table className="w-full text-left border-collapse min-w-[1000px]">
+              <table className="w-full text-left border-collapse min-w-[960px]">
                 <thead>
                   <tr className="bg-[#00006a] text-white text-xs font-bold whitespace-nowrap">
-                    <th className="py-3 px-3.5 w-10">
-                      <input
-                        type="checkbox"
-                        checked={todosSeleccionadosPagina}
-                        onChange={toggleSeleccionTodosPagina}
-                        className="w-4 h-4 accent-[#fa0101] cursor-pointer"
-                        aria-label="Seleccionar todos"
-                      />
-                    </th>
+                    {esAdmin && (
+                      <th className="py-3 px-3.5 w-10">
+                        <input
+                          type="checkbox"
+                          checked={todosSeleccionadosPagina}
+                          onChange={toggleSeleccionTodosPagina}
+                          className="w-4 h-4 accent-[#fa0101] cursor-pointer"
+                          aria-label="Seleccionar todos"
+                        />
+                      </th>
+                    )}
                     <th className="py-3 px-3">Prospecto</th>
                     <th className="py-3 px-3">País</th>
                     <th className="py-3 px-3 text-center">Sols.</th>
@@ -1479,7 +1657,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
                   {prospectosPaginados.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-10 text-center">
+                      <td colSpan={esAdmin ? 10 : 9} className="py-10 text-center">
                         <p className="text-slate-500 font-semibold mb-2">
                           No hay prospectos que coincidan con el filtro actual.
                         </p>
@@ -1508,7 +1686,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                       const segFecha = obtenerFechaSeg(p);
                       const linkWA = generarEnlaceWhatsApp(
                         p.telefono,
-                        `Hola ${nombreLimpio}, te saludamos de Amor Cruzando Fronteras.`,
+                        construirMensajeWhatsAppTarjeta(p),
                         p.nacionalidad
                       );
                       const linkTel = generarEnlaceLlamada(p.telefono);
@@ -1520,19 +1698,21 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                           onClick={() => setProspectoSeleccionado(p)}
                           className="hover:bg-slate-50/90 transition-colors cursor-pointer"
                         >
-                          <td
-                            className="py-3 px-3.5"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={marcado}
-                              onChange={() => toggleSeleccionFila(p.id)}
-                              className="w-4 h-4 accent-[#00006a] cursor-pointer"
-                            />
-                          </td>
+                          {esAdmin && (
+                            <td
+                              className="py-3 px-3.5"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={marcado}
+                                onChange={() => toggleSeleccionFila(p.id)}
+                                className="w-4 h-4 accent-[#00006a] cursor-pointer"
+                              />
+                            </td>
+                          )}
                           <td className="py-3 px-3">
                             <p className="font-bold text-slate-900 whitespace-nowrap">
                               {nombreLimpio}
@@ -1551,10 +1731,10 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                               className="text-xs font-semibold text-slate-700"
                             />
                           </td>
-                          <td className="py-3 px-3 font-bold text-slate-700 text-center whitespace-nowrap">
+                          <td className="py-3 px-3 font-bold text-slate-700 text-center whitespace-nowrap tabular-nums">
                             {resumenPago.solicitantes > 0 ? resumenPago.solicitantes : '—'}
                           </td>
-                          <td className="py-3 px-3 font-bold text-[#00006a] whitespace-nowrap">
+                          <td className="py-3 px-3 font-bold text-[#00006a] whitespace-nowrap tabular-nums">
                             {resumenPago.total > 0
                               ? formatearMonedaUSD(resumenPago.total)
                               : 'Por determinar'}
@@ -1652,7 +1832,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs text-slate-600">
-              <span>
+              <span className="tabular-nums">
                 Mostrando {prospectosFiltrados.length === 0 ? 0 : inicioIndice + 1}–
                 {Math.min(inicioIndice + filasPorPagina, prospectosFiltrados.length)} de{' '}
                 {prospectosFiltrados.length} prospectos
@@ -1684,7 +1864,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                   >
                     ‹
                   </button>
-                  <span className="px-3 py-1 bg-[#00006a] text-white rounded-lg font-bold">
+                  <span className="px-3 py-1 bg-[#00006a] text-white rounded-lg font-bold tabular-nums">
                     {paginaSegura}
                   </span>
                   <button

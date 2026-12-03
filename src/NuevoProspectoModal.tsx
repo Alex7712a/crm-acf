@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './supabase';
+import { esUUIDValido } from './tiposCRM';
 
 interface NuevoProspectoModalProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface NuevoProspectoModalProps {
 
 interface PerfilAsesor {
   id: string;
+  rol?: string | null;
   nombre_completo?: string | null;
   nombre?: string | null;
   email?: string | null;
@@ -37,6 +39,7 @@ export default function NuevoProspectoModal({
   const [vendedorId, setVendedorId] = useState('');
   const [notasIniciales, setNotasIniciales] = useState('');
 
+  const [esAdmin, setEsAdmin] = useState(false);
   const [asesores, setAsesores] = useState<PerfilAsesor[]>([]);
   const [cargandoAsesores, setCargandoAsesores] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -58,24 +61,50 @@ export default function NuevoProspectoModal({
     const cargarAsesoresYUsuario = async () => {
       setCargandoAsesores(true);
       try {
-        const [{ data: perfilesData, error: perfilesErr }, { data: sessionData }] =
-          await Promise.all([
-            supabase.from('perfiles').select('id, nombre_completo, nombre, email, correo'),
-            supabase.auth.getSession(),
-          ]);
-
-        if (perfilesErr) {
-          console.error('Error consultando perfiles:', perfilesErr);
-        }
-
-        const lista: PerfilAsesor[] = [...((perfilesData as PerfilAsesor[]) || [])];
+        const { data: sessionData } = await supabase.auth.getSession();
         const user = sessionData?.session?.user;
         const uidActual = user?.id || '';
+
+        let rolActual = 'vendedor';
+        let perfilPropio: PerfilAsesor | null = null;
+
+        if (uidActual) {
+          const { data: miPerfil } = await supabase
+            .from('perfiles')
+            .select('id, rol, nombre_completo, nombre, email, correo')
+            .eq('id', uidActual)
+            .maybeSingle();
+
+          if (miPerfil) {
+            perfilPropio = miPerfil as PerfilAsesor;
+            rolActual = miPerfil.rol || 'vendedor';
+          }
+        }
+
+        const esAdminActual = rolActual.toLowerCase().includes('admin');
+        setEsAdmin(esAdminActual);
+
+        const lista: PerfilAsesor[] = [];
+
+        if (esAdminActual) {
+          const { data: perfilesData, error: perfilesErr } = await supabase
+            .from('perfiles')
+            .select('id, rol, nombre_completo, nombre, email, correo');
+
+          if (perfilesErr) {
+            console.error('Error consultando perfiles:', perfilesErr);
+          } else if (perfilesData) {
+            lista.push(...(perfilesData as PerfilAsesor[]));
+          }
+        } else if (perfilPropio) {
+          lista.push(perfilPropio);
+        }
 
         if (uidActual && !lista.some((u) => u.id === uidActual)) {
           const meta = user?.user_metadata || {};
           lista.unshift({
             id: uidActual,
+            rol: rolActual,
             nombre_completo:
               meta.nombre_completo || meta.nombre || meta.full_name || user?.email || 'Asesor ACF',
             email: user?.email || null,
@@ -127,8 +156,8 @@ export default function NuevoProspectoModal({
       return;
     }
 
-    if (!vendedorId) {
-      setErrorMsg('Selecciona un asesor responsable.');
+    if (!esUUIDValido(vendedorId)) {
+      setErrorMsg('Selecciona un asesor responsable válido.');
       return;
     }
 
@@ -146,7 +175,7 @@ export default function NuevoProspectoModal({
           nacionalidad: paisSolicitantes !== 'Por confirmar' ? paisSolicitantes : null,
           familiar_pais: paisSolicitantes !== 'Por confirmar' ? paisSolicitantes : null,
           medio_contacto: origen,
-          vendedor_id: vendedorId,
+          vendedor_id: vendedorId.trim(),
           vendedor_nombre: nombreAsesorElegido,
           notas_iniciales: notasIniciales.trim() || null,
           estado: 'Nuevos',
@@ -177,7 +206,9 @@ export default function NuevoProspectoModal({
         {/* Encabezado */}
         <div className="bg-[#00006a] text-white px-5 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
           <div>
-            <h2 className="text-lg sm:text-xl font-black tracking-tight">Registrar nuevo prospecto</h2>
+            <h2 className="text-lg sm:text-xl font-black tracking-tight">
+              Registrar nuevo prospecto
+            </h2>
             <p className="text-xs text-blue-200 mt-0.5">
               Capture los datos iniciales y asigne un asesor comercial.
             </p>
@@ -186,7 +217,7 @@ export default function NuevoProspectoModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar modal"
-            className="text-blue-200 hover:text-white text-xl font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer"
+            className="text-blue-200 hover:text-white text-xl font-bold px-2 py-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
           >
             ✕
           </button>
@@ -249,7 +280,7 @@ export default function NuevoProspectoModal({
                   type="tel"
                   required
                   value={telefono10}
-                  onChange={(e) => setTelefono10(e.target.value)}
+                  onChange={(e) => setTelefono10(e.target.value.replace(/[^0-9\s-]/g, ''))}
                   placeholder="10 dígitos"
                   className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00006a]/15 focus:border-[#00006a]"
                 />
@@ -297,9 +328,10 @@ export default function NuevoProspectoModal({
                 Asesor responsable <span className="text-[#fa0101]">*</span>
               </label>
               <select
+                disabled={!esAdmin}
                 value={vendedorId}
                 onChange={(e) => setVendedorId(e.target.value)}
-                className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00006a]/15 focus:border-[#00006a]"
+                className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00006a]/15 focus:border-[#00006a] disabled:bg-slate-50 disabled:text-slate-600"
               >
                 <option value="">
                   {cargandoAsesores ? 'Cargando asesores...' : 'Seleccionar asesor'}
