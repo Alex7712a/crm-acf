@@ -7,6 +7,7 @@ import {
   ETAPAS_COMERCIALES,
   OBJECIONES_PRINCIPALES,
   TARIFAS_ACF,
+  esUUIDValido,
   normalizarEtapaId,
   obtenerFamiliaresDeProspecto,
   obtenerHoyLocalISO,
@@ -23,12 +24,6 @@ interface Props {
   nombreAsesor?: string;
   onClose: () => void;
   onGuardado: () => void;
-}
-
-const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function esUUIDValido(valor?: string | null): valor is string {
-  return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
 }
 
 function separarNombreCompleto(nombreCompleto: string): { nombres: string; apellidos: string } {
@@ -126,10 +121,7 @@ export default function CompletarExpedienteModal({
     const paisDetectado: 'México' | 'Guatemala' =
       obtenerPaisLimpio(prospecto) === 'Guatemala' ? 'Guatemala' : 'México';
     const modeloIni = prospecto.tipo_modelo === 'directo' ? 'directo' : 'familiar_usa';
-    const servicioIni =
-      prospecto.tipo_tramite && prospecto.tipo_tramite !== 'Por confirmar'
-        ? prospecto.tipo_tramite
-        : 'Visa de Turista';
+    const servicioIni = prospecto.tipo_tramite === 'Ambas' ? 'Ambas' : 'Visa de Turista';
     const paqueteIni =
       prospecto.tipo_paquete && prospecto.tipo_paquete.toLowerCase().includes('básico')
         ? 'Básico'
@@ -192,6 +184,10 @@ export default function CompletarExpedienteModal({
   if (!isOpen) return null;
 
   const precioUnitarioActual = obtenerPrecioTarifa(servicio, paquete);
+  const solicitantesActivosCount = familiares.filter(
+    (f) => f.estado_contratacion !== 'No continúa'
+  ).length;
+  const totalEstimadoActual = solicitantesActivosCount * precioUnitarioActual;
 
   const actualizarFamiliar = <K extends keyof FamiliarDetalle>(
     indice: number,
@@ -272,6 +268,8 @@ export default function CompletarExpedienteModal({
         ? uidSesion
         : null;
 
+      const registradoPorUuid = esUUIDValido(uidSesion) ? uidSesion : vendedorIdFinal;
+
       const nombreTitularCompleto = `${nombresTitular.trim()} ${apellidosTitular.trim()}`.trim();
       const telefonoCompleto = `${lada} ${telefono.trim()}`.trim();
       const primerFamiliar = familiaresValidos[0];
@@ -327,22 +325,25 @@ export default function CompletarExpedienteModal({
 
       if (errorUpdate) throw errorUpdate;
 
-      const { error: errorAct } = await supabase.from('actividades').insert([
-        {
-          prospecto_id: prospecto.id,
-          tipo_interaccion: canalSeguimiento || 'Llamada',
-          fecha_interaccion: obtenerHoyLocalISO(),
-          detalles:
-            notasLlamada.trim() ||
-            `Expediente completado durante primera llamada. ${solicitantesActivos.length} solicitante(s) activo(s).`,
-          proximo_recontacto: fechaSeguimiento || null,
-          hora_recontacto: fechaSeguimiento ? horaSeguimiento || null : null,
-          resultado: resultadoAcercamiento,
-          objecion_principal: objecionPrincipal !== 'Por determinar' ? objecionPrincipal : null,
-          registrado_por: nombreAsesor || asesorResponsable || 'Equipo ACF',
-          canal_siguiente: canalSeguimiento,
-        },
-      ]);
+      const payloadActividad: Record<string, unknown> = {
+        prospecto_id: prospecto.id,
+        tipo_interaccion: canalSeguimiento || 'Llamada',
+        fecha_interaccion: obtenerHoyLocalISO(),
+        detalles:
+          notasLlamada.trim() ||
+          `Expediente completado durante primera llamada. ${solicitantesActivos.length} solicitante(s) activo(s).`,
+        proximo_recontacto: fechaSeguimiento || null,
+        hora_recontacto: fechaSeguimiento ? horaSeguimiento || null : null,
+        resultado: resultadoAcercamiento,
+        objecion_principal: objecionPrincipal !== 'Por determinar' ? objecionPrincipal : null,
+        canal_siguiente: canalSeguimiento,
+      };
+
+      if (registradoPorUuid) {
+        payloadActividad.registrado_por = registradoPorUuid;
+      }
+
+      const { error: errorAct } = await supabase.from('actividades').insert([payloadActividad]);
 
       if (errorAct) throw errorAct;
 
@@ -365,7 +366,6 @@ export default function CompletarExpedienteModal({
   return (
     <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-sm flex justify-center items-center p-2 sm:p-4 z-50">
       <div className="bg-white rounded-2xl w-full max-w-5xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[94vh]">
-        {/* Encabezado */}
         <div className="bg-[#00006a] px-5 sm:px-6 py-4 text-white flex items-start justify-between gap-3 shrink-0">
           <div>
             <h2 className="text-lg sm:text-xl font-black tracking-tight">Completar expediente</h2>
@@ -393,7 +393,6 @@ export default function CompletarExpedienteModal({
             </div>
           )}
 
-          {/* Selector de modalidad */}
           <div className="flex justify-center">
             <div className="inline-grid grid-cols-2 bg-white border border-slate-200 p-1 rounded-xl shadow-2xs w-full max-w-md">
               <button
@@ -421,9 +420,7 @@ export default function CompletarExpedienteModal({
             </div>
           </div>
 
-          {/* Secciones 1 y 2 en dos columnas */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* 1. Información de contacto */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
               <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-2.5">
                 <h3 className="text-sm font-black text-[#00006a]">1. Información de contacto</h3>
@@ -536,7 +533,6 @@ export default function CompletarExpedienteModal({
               </div>
             </div>
 
-            {/* 2. Información comercial */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
               <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-2.5">
                 <h3 className="text-sm font-black text-[#00006a]">2. Información comercial</h3>
@@ -552,8 +548,7 @@ export default function CompletarExpedienteModal({
                     className="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:border-[#00006a]"
                   >
                     <option value="Visa de Turista">Visa de Turista</option>
-                    <option value="Pasaporte">Pasaporte</option>
-                    <option value="Ambas">Ambas (Visa y Pasaporte)</option>
+                    <option value="Ambas">Ambas (Visa y Pasaporte incluido)</option>
                   </select>
                 </div>
 
@@ -619,14 +614,16 @@ export default function CompletarExpedienteModal({
             </div>
           </div>
 
-          {/* 3. Familiares solicitantes */}
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
             <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-black text-[#00006a]">3. Familiares solicitantes</h3>
                 <span className="text-xs font-bold text-[#00006a] bg-white border border-blue-200 px-2.5 py-0.5 rounded-full">
                   {servicio} · Paquete {paquete.toLowerCase()} · $
-                  {precioUnitarioActual.toLocaleString('en-US')} USD
+                  {precioUnitarioActual.toLocaleString('en-US')} USD c/u
+                </span>
+                <span className="text-xs font-black text-white bg-[#00006a] px-2.5 py-0.5 rounded-full">
+                  Total ({solicitantesActivosCount}): ${totalEstimadoActual.toLocaleString('en-US')} USD
                 </span>
               </div>
               <button
@@ -659,7 +656,6 @@ export default function CompletarExpedienteModal({
                     )}
                   </div>
 
-                  {/* Fila 1 del solicitante */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -777,7 +773,6 @@ export default function CompletarExpedienteModal({
                     </div>
                   </div>
 
-                  {/* Fila 2 del solicitante: perfil migratorio */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -881,7 +876,6 @@ export default function CompletarExpedienteModal({
             </div>
           </div>
 
-          {/* 4. Avance y seguimiento comercial */}
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
             <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-2.5">
               <h3 className="text-sm font-black text-[#00006a]">4. Avance y seguimiento comercial</h3>
@@ -1007,7 +1001,6 @@ export default function CompletarExpedienteModal({
             </div>
           </div>
 
-          {/* Pie del modal */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
             <p className="text-xs text-slate-500">
               Los datos se actualizarán en el expediente y el seguimiento en la agenda.
