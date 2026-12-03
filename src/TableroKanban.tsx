@@ -133,7 +133,7 @@ function BarraHitosPagoMini({ resumen }: { resumen: ResumenHitosPago }) {
         })}
       </div>
 
-      <div className="grid grid-cols-3 text-[10px] leading-tight">
+      <div className="grid grid-cols-3 text-[10px] sm:text-[11px] leading-tight">
         <div className="text-left">
           <p className="text-slate-400 font-semibold">Apartado</p>
           <p
@@ -231,7 +231,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   const [esAdmin, setEsAdmin] = useState(false);
   const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
 
-  // Controles de vista y filtros
   const [alcanceVista, setAlcanceVista] = useState<'mios' | 'todos'>('mios');
   const [modoVisual, setModoVisual] = useState<'tarjetas' | 'seguimiento' | 'tabla'>('tarjetas');
   const [filtroUrgencia, setFiltroUrgencia] = useState<
@@ -245,7 +244,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
   const [etapaMovil, setEtapaMovil] = useState('Todas');
 
-  // Tabla: selección y paginación
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   const [filasPorPagina, setFilasPorPagina] = useState(25);
   const [paginaActual, setPaginaActual] = useState(1);
@@ -404,7 +402,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
     (p) => clasificarUrgencia(p, fechasSeguimiento[p.id]) === 'proximo'
   ).length;
 
-  // Saludo dinámico personalizado según hora local
   const { saludo, franja } = obtenerSaludoHorario(nombreAsesor);
   const mensajeOperativo = (() => {
     const partes: string[] = [];
@@ -417,7 +414,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       partes.push(`${countHoy} ${countHoy === 1 ? 'pendiente para hoy' : 'pendientes para hoy'}`);
     }
     if (countNuevos > 0) {
-      partes.push(`${countNuevos} ${countNuevos === 1 ? 'nuevo sin contactar' : 'nuevos sin contactar'}`);
+      partes.push(
+        `${countNuevos} ${countNuevos === 1 ? 'nuevo sin contactar' : 'nuevos sin contactar'}`
+      );
     }
     if (partes.length === 0) {
       return 'Tu agenda está al día hoy. Excelente ritmo comercial.';
@@ -476,7 +475,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
     setBusqueda('');
   };
 
-  // Paginación para vista Tabla
   const totalPaginas = Math.max(1, Math.ceil(prospectosFiltrados.length / filasPorPagina));
   const paginaSegura = Math.min(paginaActual, totalPaginas);
   const inicioIndice = (paginaSegura - 1) * filasPorPagina;
@@ -591,32 +589,38 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
   }
 
   return (
-    <div className="p-3 sm:p-6 flex flex-col min-h-full bg-[#f8fafc] max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5">
-      {/* Encabezado con Saludo Dinámico + Resumen Operativo */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
+    <div className="px-3.5 py-4 sm:px-6 sm:py-6 pb-10 flex flex-col min-h-full bg-[#f8fafc] max-w-7xl 2xl:max-w-[1440px] mx-auto w-full space-y-4 sm:space-y-5">
+      {/* Encabezado con Saludo Dinámico + Controles */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex items-center gap-2">
             <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-[#00006a]/10 text-[#00006a] shrink-0">
               {franja === 'noche' ? (
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
+                  />
                 </svg>
               ) : (
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <circle cx="12" cy="12" r="4" />
-                  <path strokeLinecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+                  <path
+                    strokeLinecap="round"
+                    d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
+                  />
                 </svg>
               )}
             </span>
-            <h2 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight truncate">
               {saludo}
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 font-medium">{mensajeOperativo}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Selector de 3 vistas */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 shadow-2xs flex-1 sm:flex-none justify-between">
             {(
               [
@@ -629,7 +633,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 key={vista.id}
                 type="button"
                 onClick={() => setModoVisual(vista.id)}
-                className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   modoVisual === vista.id
                     ? 'bg-[#00006a] text-white shadow-2xs'
                     : 'text-slate-600 hover:text-[#00006a]'
@@ -643,7 +647,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>+ Nuevo prospecto</span>
           </button>
@@ -651,7 +655,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
       </div>
 
       {/* Contenedor blanco principal */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-6 space-y-4 sm:space-y-5 w-full">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 w-full">
         {/* Subtítulo + selector Mis prospectos / Todo el equipo */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -704,7 +708,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           <button
             type="button"
             onClick={() => setFiltroUrgencia((prev) => (prev === 'nuevo' ? 'todos' : 'nuevo'))}
-            className={`text-left rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
+            className={`text-left rounded-xl sm:rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer ${
               filtroUrgencia === 'nuevo'
                 ? 'bg-blue-50 border-[#00006a] ring-2 ring-[#00006a]/15'
                 : 'bg-blue-50/50 border-blue-200/70 hover:border-[#00006a]/50'
@@ -717,7 +721,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               </div>
               <span className="w-8 h-8 rounded-xl bg-white/80 text-[#00006a] flex items-center justify-center shrink-0 border border-blue-100">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"
+                  />
                 </svg>
               </span>
             </div>
@@ -727,7 +735,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           <button
             type="button"
             onClick={() => setFiltroUrgencia((prev) => (prev === 'vencido' ? 'todos' : 'vencido'))}
-            className={`text-left rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
+            className={`text-left rounded-xl sm:rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer ${
               filtroUrgencia === 'vencido'
                 ? 'bg-red-50 border-[#fa0101] ring-2 ring-[#fa0101]/20'
                 : 'bg-red-50/60 border-red-200/80 hover:border-[#fa0101]/60'
@@ -740,7 +748,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               </div>
               <span className="w-8 h-8 rounded-xl bg-white/80 text-[#fa0101] flex items-center justify-center shrink-0 border border-red-100">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
                 </svg>
               </span>
             </div>
@@ -750,7 +762,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           <button
             type="button"
             onClick={() => setFiltroUrgencia((prev) => (prev === 'hoy' ? 'todos' : 'hoy'))}
-            className={`text-left rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
+            className={`text-left rounded-xl sm:rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer ${
               filtroUrgencia === 'hoy'
                 ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-500/20'
                 : 'bg-emerald-50/60 border-emerald-200/80 hover:border-emerald-500/60'
@@ -763,7 +775,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               </div>
               <span className="w-8 h-8 rounded-xl bg-white/80 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                  />
                 </svg>
               </span>
             </div>
@@ -773,7 +789,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           <button
             type="button"
             onClick={() => setFiltroUrgencia((prev) => (prev === 'proximo' ? 'todos' : 'proximo'))}
-            className={`text-left rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
+            className={`text-left rounded-xl sm:rounded-2xl p-3 sm:p-4 border transition-all cursor-pointer ${
               filtroUrgencia === 'proximo'
                 ? 'bg-[#00006a]/[0.08] border-[#00006a] ring-2 ring-[#00006a]/15'
                 : 'bg-slate-50 border-slate-200/90 hover:border-[#00006a]/40'
@@ -786,7 +802,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               </div>
               <span className="w-8 h-8 rounded-xl bg-white/80 text-[#00006a] flex items-center justify-center shrink-0 border border-slate-200">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
                 </svg>
               </span>
             </div>
@@ -794,7 +814,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
           </button>
         </div>
 
-        {/* Barra de búsqueda y filtros */}
+        {/* Barra de búsqueda + Filtros colapsables en móvil / completos en PC */}
         <div className="space-y-2.5">
           <div className="flex lg:grid lg:grid-cols-12 gap-2.5 items-center">
             <div className="relative flex-1 lg:col-span-4">
@@ -826,7 +846,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               )}
             </div>
 
-            {/* Botón Filtros colapsable en móvil */}
             <button
               type="button"
               onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
@@ -837,7 +856,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               }`}
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
+                />
               </svg>
               <span>Filtros{numFiltrosSelect > 0 ? ` (${numFiltrosSelect})` : ''}</span>
             </button>
@@ -954,7 +977,11 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
             <div className="border-2 border-dashed border-slate-200 rounded-2xl py-12 px-4 flex flex-col items-center justify-center text-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-[#00006a]/[0.06] text-[#00006a] flex items-center justify-center">
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"
+                  />
                 </svg>
               </div>
               <div className="space-y-1 max-w-sm">
@@ -988,7 +1015,7 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
               {prospectosFiltrados.map((p) => {
                 const nombreLimpio = limpiarNombreVisible(p.nombre_cliente);
                 const responsableCorto = obtenerNombreCortoAsesor(obtenerNombreResponsable(p));
@@ -1016,9 +1043,8 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                     )} rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3.5 group`}
                   >
                     <div className="space-y-3">
-                      {/* Fila superior */}
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
                           <span className="inline-flex items-center gap-1.5 bg-[#00006a]/[0.07] text-[#00006a] px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap">
                             <svg
                               className="w-3.5 h-3.5 shrink-0"
@@ -1070,7 +1096,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                         )}
                       </div>
 
-                      {/* Nombre + Bandera con escudo */}
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="font-black text-base sm:text-lg text-slate-900 group-hover:text-[#00006a] transition-colors leading-snug break-words">
@@ -1091,7 +1116,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                         </div>
                       </div>
 
-                      {/* Solicitantes y Valor */}
                       <div className="flex items-center justify-between text-xs font-bold text-slate-800 bg-[#00006a]/[0.035] border border-[#00006a]/10 rounded-xl px-3 py-2">
                         <span>
                           {resumenPago.solicitantes > 0
@@ -1107,10 +1131,8 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                         </span>
                       </div>
 
-                      {/* Barra visual de 3 hitos de pago */}
                       <BarraHitosPagoMini resumen={resumenPago} />
 
-                      {/* Etapa, Pago y Fechas */}
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs pt-1 border-t border-slate-100">
                         <div>
                           <span className="text-slate-400 block text-[11px]">Etapa</span>
@@ -1159,13 +1181,13 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 py-2 rounded-xl transition-colors"
+                            className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 py-2.5 sm:py-2 rounded-xl transition-colors"
                           >
                             <IconoWhatsApp className="w-3.5 h-3.5 shrink-0" />
                             <span>WhatsApp</span>
                           </a>
                         ) : (
-                          <span className="flex items-center justify-center gap-1.5 bg-slate-50 text-slate-300 py-2 rounded-xl">
+                          <span className="flex items-center justify-center gap-1.5 bg-slate-50 text-slate-300 py-2.5 sm:py-2 rounded-xl">
                             <IconoWhatsApp className="w-3.5 h-3.5 shrink-0" />
                             <span>WhatsApp</span>
                           </span>
@@ -1175,19 +1197,19 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                           <a
                             href={linkTel}
                             onClick={(e) => e.stopPropagation()}
-                            className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl transition-colors"
+                            className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 sm:py-2 rounded-xl transition-colors"
                           >
                             <IconoTelefono className="w-3.5 h-3.5 shrink-0" />
                             <span>Llamar</span>
                           </a>
                         ) : (
-                          <span className="flex items-center justify-center gap-1.5 bg-slate-50 text-slate-300 py-2 rounded-xl">
+                          <span className="flex items-center justify-center gap-1.5 bg-slate-50 text-slate-300 py-2.5 sm:py-2 rounded-xl">
                             <IconoTelefono className="w-3.5 h-3.5 shrink-0" />
                             <span>Llamar</span>
                           </span>
                         )}
 
-                        <span className="flex items-center justify-center gap-1 bg-[#00006a]/[0.06] group-hover:bg-[#00006a] text-[#00006a] group-hover:text-white py-2 rounded-xl transition-colors">
+                        <span className="flex items-center justify-center gap-1 bg-[#00006a]/[0.06] group-hover:bg-[#00006a] text-[#00006a] group-hover:text-white py-2.5 sm:py-2 rounded-xl transition-colors">
                           <span>Detalles →</span>
                         </span>
                       </div>
@@ -1252,9 +1274,9 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                       columna.bordeColumna
                     } flex-col snap-center ${
                       etapaMovil === columna.id
-                        ? 'w-full min-w-full lg:min-w-[250px] lg:w-auto lg:flex-1'
-                        : 'min-w-[84vw] sm:min-w-[270px] lg:min-w-[235px] lg:flex-1'
-                    } min-h-[54vh] lg:h-[64vh]`}
+                        ? 'w-full min-w-full lg:min-w-[240px] lg:w-auto lg:flex-1'
+                        : 'min-w-[84vw] sm:min-w-[270px] lg:min-w-[225px] lg:flex-1'
+                    } min-h-[54vh] lg:h-[62vh]`}
                   >
                     <div className="flex justify-between items-center border-b border-slate-200 pb-2.5 mb-3 px-1">
                       <h4 className="font-black text-[#00006a] text-xs sm:text-sm truncate pr-2">
@@ -1420,14 +1442,18 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
                 className="inline-flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-300 text-[#00006a] px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                  />
                 </svg>
                 <span>Exportar Excel</span>
               </button>
             </div>
 
             <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-              <table className="w-full text-left border-collapse min-w-[1020px]">
+              <table className="w-full text-left border-collapse min-w-[1000px]">
                 <thead>
                   <tr className="bg-[#00006a] text-white text-xs font-bold whitespace-nowrap">
                     <th className="py-3 px-3.5 w-10">
@@ -1625,7 +1651,6 @@ export default function TableroKanban({ nombreAsesor }: TableroKanbanProps) {
               </table>
             </div>
 
-            {/* Paginación */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs text-slate-600">
               <span>
                 Mostrando {prospectosFiltrados.length === 0 ? 0 : inicioIndice + 1}–
