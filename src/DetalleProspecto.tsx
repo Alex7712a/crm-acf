@@ -19,6 +19,7 @@ import {
   calcularValorPotencial,
   clasificarUrgencia,
   esClienteContratado,
+  esUUIDValido,
   estiloPrioridad,
   extraerFechaYYYYMMDD,
   formatearFechaCorta,
@@ -156,6 +157,16 @@ export default function DetalleProspecto({
     texto: string;
   } | null>(null);
   const [procesandoPDF, setProcesandoPDF] = useState<'descarga' | 'preview' | null>(null);
+
+  const obtenerUuidRegistrador = async (): Promise<string | null> => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const uidSesion = session?.user?.id;
+    if (esUUIDValido(uidSesion)) return uidSesion;
+    if (esUUIDValido(datosLocales.vendedor_id)) return datosLocales.vendedor_id.trim();
+    return null;
+  };
 
   const cargarBitacora = async (idProspecto: string) => {
     try {
@@ -428,19 +439,22 @@ export default function DetalleProspecto({
       if (error) throw error;
 
       if (resultadoAcercamiento !== 'Sin contactar') {
-        await supabase.from('actividades').insert([
-          {
-            prospecto_id: datosLocales.id,
-            tipo_interaccion: 'Actualización comercial',
-            fecha_interaccion: obtenerHoyLocalISO(),
-            detalles: `Etapa actualizada a ${
-              etapa === 'No_Interesado' ? 'No interesado' : obtenerConfigEtapa(etapa).titulo
-            }. Prioridad: ${prioridad}.`,
-            resultado: resultadoAcercamiento,
-            objecion_principal: objecion !== 'Por determinar' ? objecion : null,
-            registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
-          },
-        ]);
+        const registradorUuid = await obtenerUuidRegistrador();
+        const payloadAct: Record<string, unknown> = {
+          prospecto_id: datosLocales.id,
+          tipo_interaccion: 'Actualización comercial',
+          fecha_interaccion: obtenerHoyLocalISO(),
+          detalles: `Etapa actualizada a ${
+            etapa === 'No_Interesado' ? 'No interesado' : obtenerConfigEtapa(etapa).titulo
+          }. Prioridad: ${prioridad}.`,
+          resultado: resultadoAcercamiento,
+          objecion_principal: objecion !== 'Por determinar' ? objecion : null,
+        };
+        if (registradorUuid) {
+          payloadAct.registrado_por = registradorUuid;
+        }
+        const { error: actErr } = await supabase.from('actividades').insert([payloadAct]);
+        if (actErr) throw actErr;
       }
 
       const pagoActualizado =
@@ -497,11 +511,7 @@ export default function DetalleProspecto({
     setFamPasaporte('Por confirmar');
     setFamEstadoEeuuAntes('Por confirmar');
     setFamAcompanamiento('Por confirmar');
-    setFamServicio(
-      datosLocales.tipo_tramite && datosLocales.tipo_tramite !== 'Por confirmar'
-        ? datosLocales.tipo_tramite
-        : 'Visa de Turista'
-    );
+    setFamServicio(datosLocales.tipo_tramite === 'Ambas' ? 'Ambas' : 'Visa de Turista');
     setFamPaquete('Completo');
     setMostrandoFormFamiliar(true);
   };
@@ -519,7 +529,7 @@ export default function DetalleProspecto({
     setFamPasaporte(f.cuenta_pasaporte || 'Por confirmar');
     setFamEstadoEeuuAntes(f.estado_en_eeuu_antes || 'Por confirmar');
     setFamAcompanamiento(f.acompanamiento_especial || 'Por confirmar');
-    setFamServicio(f.servicio || 'Visa de Turista');
+    setFamServicio(f.servicio === 'Ambas' ? 'Ambas' : 'Visa de Turista');
     setFamPaquete(f.paquete || 'Completo');
     setMostrandoFormFamiliar(true);
   };
@@ -621,21 +631,24 @@ export default function DetalleProspecto({
     try {
       const hoy = obtenerHoyLocalISO();
       const ahoraISO = new Date().toISOString();
+      const registradorUuid = await obtenerUuidRegistrador();
 
-      const { error: actError } = await supabase.from('actividades').insert([
-        {
-          prospecto_id: datosLocales.id,
-          tipo_interaccion: actCanal,
-          fecha_interaccion: hoy,
-          detalles: actDetalles.trim() || `Actividad registrada (${actResultado}).`,
-          proximo_recontacto: actFechaSeg || null,
-          hora_recontacto: actFechaSeg ? actHoraSeg || null : null,
-          resultado: actResultado,
-          objecion_principal: actObjecion !== 'Por determinar' ? actObjecion : null,
-          registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
-          canal_siguiente: actCanalSig,
-        },
-      ]);
+      const payloadActividad: Record<string, unknown> = {
+        prospecto_id: datosLocales.id,
+        tipo_interaccion: actCanal,
+        fecha_interaccion: hoy,
+        detalles: actDetalles.trim() || `Actividad registrada (${actResultado}).`,
+        proximo_recontacto: actFechaSeg || null,
+        hora_recontacto: actFechaSeg ? actHoraSeg || null : null,
+        resultado: actResultado,
+        objecion_principal: actObjecion !== 'Por determinar' ? actObjecion : null,
+        canal_siguiente: actCanalSig,
+      };
+      if (registradorUuid) {
+        payloadActividad.registrado_por = registradorUuid;
+      }
+
+      const { error: actError } = await supabase.from('actividades').insert([payloadActividad]);
       if (actError) throw actError;
 
       const updateProspecto: Record<string, unknown> = {
@@ -737,18 +750,22 @@ export default function DetalleProspecto({
         .eq('id', datosLocales.id);
       if (error) throw error;
 
-      await supabase.from('actividades').insert([
-        {
-          prospecto_id: datosLocales.id,
-          tipo_interaccion: 'WhatsApp',
-          fecha_interaccion: obtenerHoyLocalISO(),
-          detalles: `Cotización ${referenciaPDF} guardada por ${formatearMonedaUSD(
-            valorPropuestaUSD
-          )} (${estadoContratacion}).`,
-          resultado: confirmaVenta ? 'Pago inicial confirmado' : 'Cotización enviada',
-          registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
-        },
-      ]);
+      const registradorUuid = await obtenerUuidRegistrador();
+      const payloadActCot: Record<string, unknown> = {
+        prospecto_id: datosLocales.id,
+        tipo_interaccion: 'WhatsApp',
+        fecha_interaccion: obtenerHoyLocalISO(),
+        detalles: `Cotización ${referenciaPDF} guardada por ${formatearMonedaUSD(
+          valorPropuestaUSD
+        )} (${estadoContratacion}).`,
+        resultado: confirmaVenta ? 'Pago inicial confirmado' : 'Cotización enviada',
+      };
+      if (registradorUuid) {
+        payloadActCot.registrado_por = registradorUuid;
+      }
+
+      const { error: actCotErr } = await supabase.from('actividades').insert([payloadActCot]);
+      if (actCotErr) throw actCotErr;
 
       setDatosLocales((prev) => ({
         ...prev,
@@ -819,6 +836,13 @@ export default function DetalleProspecto({
       const fb = b.created_at || b.fecha_interaccion || '';
       return ordenAct === 'recientes' ? fb.localeCompare(fa) : fa.localeCompare(fb);
     });
+
+  const obtenerNombreRegistrador = (valor?: string | null): string => {
+    if (!valor || esUUIDValido(valor)) {
+      return datosLocales.vendedor_nombre || nombreAsesor || 'Equipo ACF';
+    }
+    return valor;
+  };
 
   return (
     <div className="p-3.5 sm:p-6 pb-28 lg:pb-8 bg-[#f8fafc] min-h-full max-w-7xl 2xl:max-w-[1440px] mx-auto w-full">
@@ -1511,8 +1535,7 @@ export default function DetalleProspecto({
                         className="border border-slate-300 bg-white rounded-xl px-2 py-2 text-xs"
                       >
                         <option value="Visa de Turista">Visa</option>
-                        <option value="Pasaporte">Pasaporte</option>
-                        <option value="Ambas">Ambas</option>
+                        <option value="Ambas">Visa + Pasaporte</option>
                       </select>
                       <select
                         value={famPaquete}
@@ -2093,7 +2116,7 @@ export default function DetalleProspecto({
                           <p className="text-xs text-slate-500 mt-0.5">
                             Registrado por:{' '}
                             <span className="font-semibold text-slate-700">
-                              {act.registrado_por || datosLocales.vendedor_nombre || 'Equipo ACF'}
+                              {obtenerNombreRegistrador(act.registrado_por)}
                             </span>
                           </p>
                         </div>
