@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { supabase } from './supabase';
 
 interface Props {
@@ -7,87 +7,104 @@ interface Props {
   onGuardado: () => void;
 }
 
-const estadosMexico = [
-  'Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas',
-  'Chihuahua', 'Ciudad de México', 'Coahuila', 'Colima', 'Durango', 'Estado de México',
-  'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit',
-  'Nuevo León', 'Oaxaca', 'Puebla', 'Querétaro', 'Quintana Roo', 'San Luis Potosí',
-  'Sinaloa', 'Sonora', 'Tabasco', 'Tamaulipas', 'Tlaxcala', 'Veracruz', 'Yucatán', 'Zacatecas',
-];
+interface AsesorOption {
+  id: string;
+  nombre: string;
+}
 
-const departamentosGuatemala = [
-  'Alta Verapaz', 'Baja Verapaz', 'Chimaltenango', 'Chiquimula', 'El Progreso',
-  'Escuintla', 'Guatemala', 'Huehuetenango', 'Izabal', 'Jalapa', 'Jutiapa',
-  'Petén', 'Quetzaltenango', 'Quiché', 'Retalhuleu', 'Sacatepéquez', 'San Marcos',
-  'Santa Rosa', 'Sololá', 'Suchitepéquez', 'Totonicapán', 'Zacapa',
-];
-
-function obtenerHoyLocalISO(): string {
-  const ahora = new Date();
-  const anio = ahora.getFullYear();
-  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
-  const dia = String(ahora.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
+interface PerfilRow {
+  id: string;
+  nombre_completo?: string | null;
+  nombre?: string | null;
+  email?: string | null;
+  rol?: string | null;
 }
 
 export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Props) {
-  const [tipoModelo, setTipoModelo] = useState<'familiar_usa' | 'directo'>('familiar_usa');
+  const [nombres, setNombres] = useState('');
+  const [apellidos, setApellidos] = useState('');
+  const [lada, setLada] = useState('+1');
+  const [telefono, setTelefono] = useState('');
+  const [paisSolicitantes, setPaisSolicitantes] = useState('Por confirmar');
+  const [origen, setOrigen] = useState('');
+  const [asesorId, setAsesorId] = useState('');
+  const [notasIniciales, setNotasIniciales] = useState('');
 
-  // Campos compartidos
-  const [tipoTramite, setTipoTramite] = useState('Visa de Turista');
-  const [tipoPaquete, setTipoPaquete] = useState('Completo_Mayores55');
-
-  // Titular en USA
-  const [nombreUsa, setNombreUsa] = useState('');
-  const [apellidosUsa, setApellidosUsa] = useState('');
-  const [ladaUsa, setLadaUsa] = useState('+1');
-  const [telefonoUsa, setTelefonoUsa] = useState('');
-  const [estadoUsa, setEstadoUsa] = useState('');
-  const [medio, setMedio] = useState('Volante / Tarjeta');
-
-  // Familiar a traer (solo México y Guatemala)
-  const [nombreFamiliar, setNombreFamiliar] = useState('');
-  const [apellidosFamiliar, setApellidosFamiliar] = useState('');
-  const [parentescoFamiliar, setParentescoFamiliar] = useState('Mamá');
-  const [paisOrigen, setPaisOrigen] = useState<'México' | 'Guatemala'>('México');
-  const [ubicacionDetalle, setUbicacionDetalle] = useState(estadosMexico[0]);
-
-  // Prospecto Directo
-  const [nombre, setNombre] = useState('');
-  const [apellidoPaterno, setApellidoPaterno] = useState('');
-  const [apellidoMaterno, setApellidoMaterno] = useState('');
-  const [ladaDirecto, setLadaDirecto] = useState('+52');
-  const [telefonoDirecto, setTelefonoDirecto] = useState('');
-  const [paisDirecto, setPaisDirecto] = useState<'México' | 'Guatemala'>('México');
-
-  // Calificación inicial
-  const [estatusDecision, setEstatusDecision] = useState<
-    'Analizando' | 'Confirmado_SI' | 'No_Interesado'
-  >('Analizando');
-  const [fechaRecontacto, setFechaRecontacto] = useState('');
-  const [notas, setNotas] = useState('');
+  const [asesores, setAsesores] = useState<AsesorOption[]>([]);
+  const [esAdmin, setEsAdmin] = useState(false);
+  const [cargandoAsesores, setCargandoAsesores] = useState(false);
 
   const [guardando, setGuardando] = useState(false);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [mensajeError, setMensajeError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const cargarAsesores = async () => {
+      setCargandoAsesores(true);
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!session) return;
+
+        const { data: perfilesData } = await supabase.from('perfiles').select('*');
+        const listaPerfiles = (perfilesData as PerfilRow[] | null) || [];
+
+        const perfilPropio = listaPerfiles.find((p) => p.id === session.user.id);
+        const rolPropio = (perfilPropio?.rol || '').toLowerCase();
+        const usuarioEsAdmin =
+          rolPropio === 'admin' || rolPropio === 'administrador';
+
+        setEsAdmin(usuarioEsAdmin);
+
+        const opciones: AsesorOption[] = listaPerfiles
+          .map((p) => ({
+            id: p.id,
+            nombre: (p.nombre_completo || p.nombre || p.email || 'Asesor ACF').trim(),
+          }))
+          .sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+        const nombrePropio =
+          perfilPropio?.nombre_completo ||
+          perfilPropio?.nombre ||
+          session.user.email ||
+          'Asesor ACF';
+
+        if (!opciones.some((o) => o.id === session.user.id)) {
+          opciones.unshift({ id: session.user.id, nombre: nombrePropio });
+        }
+
+        setAsesores(opciones);
+        setAsesorId((prev) => prev || session.user.id);
+      } catch (err) {
+        console.error('Error cargando asesores:', err);
+      } finally {
+        setCargandoAsesores(false);
+      }
+    };
+
+    void cargarAsesores();
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const handlePaisChange = (nuevoPais: 'México' | 'Guatemala') => {
-    setPaisOrigen(nuevoPais);
-    if (nuevoPais === 'México') {
-      setUbicacionDetalle(estadosMexico[0]);
-    } else {
-      setUbicacionDetalle(departamentosGuatemala[0]);
-    }
+  const handleTelefonoChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const soloNumeros = e.target.value.replace(/[^0-9\s-]/g, '');
+    setTelefono(soloNumeros);
   };
 
-  const handleTelefonoChange = (
-    e: ChangeEvent<HTMLInputElement>,
-    setter: (val: string) => void
-  ) => {
-    const soloNumeros = e.target.value.replace(/[^0-9\s-]/g, '');
-    setter(soloNumeros);
+  const resetearFormulario = () => {
+    setNombres('');
+    setApellidos('');
+    setLada('+1');
+    setTelefono('');
+    setPaisSolicitantes('Por confirmar');
+    setOrigen('');
+    setNotasIniciales('');
+    setMensajeError(null);
   };
 
   const limpiarYCerrar = () => {
@@ -98,147 +115,84 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setGuardando(true);
     setMensajeError(null);
+
+    if (!origen) {
+      setMensajeError('Selecciona el origen del prospecto.');
+      return;
+    }
+
+    if (!asesorId) {
+      setMensajeError('Selecciona un asesor responsable.');
+      return;
+    }
+
+    setGuardando(true);
 
     try {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (!session) throw new Error('No hay sesión activa');
+      if (!session) throw new Error('No hay sesión activa.');
 
-      const { data: perfilActual } = await supabase
-        .from('perfiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .maybeSingle();
-
-      const vendedorNombre =
-        perfilActual?.nombre_completo ||
-        perfilActual?.nombre ||
+      const asesorElegido = asesores.find((a) => a.id === asesorId);
+      const vendedorIdFinal = esAdmin ? asesorId : session.user.id;
+      const vendedorNombreFinal =
+        (esAdmin
+          ? asesorElegido?.nombre
+          : asesores.find((a) => a.id === session.user.id)?.nombre) ||
         session.user.email ||
-        'Usuario ACF';
+        'Asesor ACF';
 
-      const estadoEtapa =
-        estatusDecision === 'Confirmado_SI'
-          ? 'Nuevos'
-          : estatusDecision === 'No_Interesado'
-          ? 'No_Interesado'
-          : 'En Pausa / Agenda';
+      const nombreCompleto = `${nombres.trim()} ${apellidos.trim()}`.trim();
+      const telefonoCompleto = `${lada} ${telefono.trim()}`.trim();
+      const paisDefinido = paisSolicitantes !== 'Por confirmar' ? paisSolicitantes : null;
 
-      let datosAInsertar: Record<string, unknown> = {};
-
-      if (tipoModelo === 'familiar_usa') {
-        const nombreCompletoUsa = `${nombreUsa.trim()} ${apellidosUsa.trim()}`.trim();
-        const nombreCompletoFam = `${nombreFamiliar.trim()} ${apellidosFamiliar.trim()}`.trim();
-        const telefonoCompletoUsa = `${ladaUsa} ${telefonoUsa.trim()}`.trim();
-
-        datosAInsertar = {
-          vendedor_id: session.user.id,
-          vendedor_nombre: vendedorNombre,
-          nombre_cliente: nombreCompletoUsa,
-          telefono: telefonoCompletoUsa,
-          nacionalidad: `${paisOrigen} (${ubicacionDetalle || 'N/A'})`,
-          tipo_tramite: tipoTramite,
-          tipo_paquete: tipoPaquete,
-          estado: estadoEtapa,
+      const { error } = await supabase.from('prospectos').insert([
+        {
+          vendedor_id: vendedorIdFinal,
+          vendedor_nombre: vendedorNombreFinal,
+          nombre_cliente: nombreCompleto,
+          telefono: telefonoCompleto,
+          nacionalidad: paisSolicitantes,
+          familiar_pais: paisDefinido,
+          medio_contacto: origen,
+          tipo_tramite: 'Por confirmar',
+          tipo_paquete: 'Completo',
+          estado: 'Nuevos',
           estatus_documentos: 'Pendientes',
-          titular_estado_eeuu: estadoUsa.trim(),
-          medio_contacto: medio,
-          familiar_nombre: `${parentescoFamiliar}: ${nombreCompletoFam}`,
-          familiar_pais: paisOrigen,
-          familiar_estado: ubicacionDetalle || 'N/A',
-        };
-      } else {
-        const nombreCompletoDirecto =
-          `${nombre.trim()} ${apellidoPaterno.trim()} ${apellidoMaterno.trim()}`.trim();
-        const telefonoCompletoDirecto = `${ladaDirecto} ${telefonoDirecto.trim()}`.trim();
-
-        datosAInsertar = {
-          vendedor_id: session.user.id,
-          vendedor_nombre: vendedorNombre,
-          nombre_cliente: nombreCompletoDirecto,
-          telefono: telefonoCompletoDirecto,
-          nacionalidad: paisDirecto,
-          tipo_tramite: tipoTramite,
-          tipo_paquete: tipoPaquete,
-          estado: estadoEtapa,
-          estatus_documentos: 'Pendientes',
-          medio_contacto: medio,
-        };
-      }
-
-      const { data: prospectoCreado, error } = await supabase
-        .from('prospectos')
-        .insert([datosAInsertar])
-        .select()
-        .single();
+          estatus_pago: 'Pendiente',
+          prioridad: 'Por determinar',
+          objecion_principal: 'Por determinar',
+          expediente_completo: false,
+          tipo_modelo: 'familiar_usa',
+          estado_contratacion: 'Pendiente de contratación',
+          valor_potencial: 0,
+          pagos_confirmados: 0,
+          familiares_detalle: [],
+          cotizaciones: [],
+          notas_iniciales: notasIniciales.trim() || null,
+          proxima_accion: 'Primer contacto',
+          canal_proximo_seguimiento: 'Llamada',
+        },
+      ]);
 
       if (error) throw error;
 
-      if (prospectoCreado) {
-        const tipoInteraccion =
-          estatusDecision === 'Confirmado_SI'
-            ? 'Inicio de Trámite'
-            : estatusDecision === 'No_Interesado'
-            ? 'Descartado / No interesado'
-            : 'Lo va a pensar';
-
-        const detalleDefault =
-          estatusDecision === 'Confirmado_SI'
-            ? 'Confirmó de inmediato.'
-            : estatusDecision === 'No_Interesado'
-            ? 'El contacto indicó que no está interesado por el momento.'
-            : 'Quedó pendiente de analizar con su familia.';
-
-        await supabase.from('actividades').insert([
-          {
-            prospecto_id: prospectoCreado.id,
-            tipo_interaccion: tipoInteraccion,
-            fecha_interaccion: obtenerHoyLocalISO(),
-            detalles: notas.trim() || detalleDefault,
-            proximo_recontacto: estatusDecision === 'Analizando' ? fechaRecontacto || null : null,
-          },
-        ]);
-      }
-
-      const textoConfirmacion =
-        estatusDecision === 'Confirmado_SI'
-          ? 'Prospecto registrado con éxito en Seguimiento Comercial.'
-          : estatusDecision === 'No_Interesado'
-          ? 'Prospecto registrado como No interesado (reflejado en el Dashboard).'
-          : 'Prospecto guardado y enviado a la Agenda de Recordatorios.';
-
-      // Limpiar formulario
-      setNombreUsa('');
-      setApellidosUsa('');
-      setLadaUsa('+1');
-      setTelefonoUsa('');
-      setEstadoUsa('');
-      setNombreFamiliar('');
-      setApellidosFamiliar('');
-      setPaisOrigen('México');
-      setUbicacionDetalle(estadosMexico[0]);
-      setNombre('');
-      setApellidoPaterno('');
-      setApellidoMaterno('');
-      setLadaDirecto('+52');
-      setTelefonoDirecto('');
-      setPaisDirecto('México');
-      setNotas('');
-      setFechaRecontacto('');
-
+      resetearFormulario();
       onGuardado();
-      setMensajeExito(textoConfirmacion);
+      setMensajeExito(
+        `${nombreCompleto} quedó registrado en "Nuevos sin contactar" y asignado a ${vendedorNombreFinal}.`
+      );
     } catch (error: unknown) {
       const mensaje =
         error instanceof Error
           ? error.message
           : error && typeof error === 'object' && 'message' in error
           ? String((error as { message: unknown }).message)
-          : 'Error desconocido';
-      console.error('Error al guardar:', error);
-      setMensajeError(`Error al guardar: ${mensaje}`);
+          : 'Error desconocido al guardar.';
+      console.error('Error al registrar prospecto:', error);
+      setMensajeError(`No se pudo guardar el prospecto: ${mensaje}`);
     } finally {
       setGuardando(false);
     }
@@ -247,21 +201,19 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex justify-center items-center p-3 sm:p-4 z-50">
       <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[92vh]">
-        {/* Encabezado corporativo */}
-        <div className="bg-[#00006a] px-5 py-4 text-white flex items-center justify-between gap-3">
+        {/* Encabezado corporativo ACF */}
+        <div className="bg-[#00006a] px-6 py-4 text-white flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg sm:text-xl font-black tracking-wide">
-              Registrar Nuevo Prospecto
-            </h2>
-            <p className="text-blue-200 text-xs mt-0.5">
-              Estructura comercial: Titular (EE. UU.) y Familiar Beneficiario.
+            <h2 className="text-xl font-black tracking-tight">Registrar nuevo prospecto</h2>
+            <p className="text-blue-200 text-xs sm:text-sm mt-0.5">
+              Capture los datos iniciales y asigne un asesor comercial.
             </p>
           </div>
           <button
             type="button"
             onClick={limpiarYCerrar}
             aria-label="Cerrar ventana"
-            className="text-blue-200 hover:text-white text-xl font-bold px-2 cursor-pointer"
+            className="text-blue-200 hover:text-white text-xl font-bold px-2 py-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
           >
             ✕
           </button>
@@ -270,12 +222,18 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
         {mensajeExito ? (
           <div className="p-8 sm:p-10 flex flex-col items-center text-center gap-4 bg-white">
             <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
-              <svg className="w-9 h-9" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
+              <svg
+                className="w-9 h-9"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                viewBox="0 0 24 24"
+              >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
             <div className="space-y-1.5 max-w-md">
-              <h3 className="text-lg font-black text-[#00006a]">¡Registro completado!</h3>
+              <h3 className="text-lg font-black text-[#00006a]">¡Prospecto registrado!</h3>
               <p className="text-sm text-slate-600">{mensajeExito}</p>
             </div>
             <button
@@ -287,440 +245,184 @@ export default function NuevoProspectoModal({ isOpen, onClose, onGuardado }: Pro
             </button>
           </div>
         ) : (
-          <form
-            onSubmit={handleSubmit}
-            className="p-4 sm:p-6 flex flex-col gap-4 bg-[#f8fafc] overflow-y-auto flex-1"
-          >
+          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto bg-white">
             {mensajeError && (
               <div className="bg-red-50 border border-red-200 text-[#fa0101] rounded-xl px-4 py-3 text-xs sm:text-sm font-bold">
                 {mensajeError}
               </div>
             )}
 
-            {/* Selector de modalidad */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 bg-slate-200/80 p-1 rounded-xl gap-1">
-              <button
-                type="button"
-                onClick={() => setTipoModelo('familiar_usa')}
-                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  tipoModelo === 'familiar_usa'
-                    ? 'bg-[#00006a] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-[#00006a]'
-                }`}
-              >
-                Familiar en EE. UU. (Trayendo a Familiar)
-              </button>
-              <button
-                type="button"
-                onClick={() => setTipoModelo('directo')}
-                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  tipoModelo === 'directo'
-                    ? 'bg-[#00006a] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-[#00006a]'
-                }`}
-              >
-                Solicitante Directo (Individual)
-              </button>
-            </div>
-
-            {/* Trámite y Paquete */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            {/* Fila 1: Nombre(s) y Apellidos */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[#00006a] mb-1">
-                  Tipo de Trámite *
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  Nombre(s) <span className="text-[#fa0101]">*</span>
                 </label>
-                <select
-                  value={tipoTramite}
-                  onChange={(e) => setTipoTramite(e.target.value)}
-                  className="w-full border border-slate-300 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white focus:outline-none focus:border-[#00006a]"
-                >
-                  <option value="Visa de Turista">Visa de Turista (B1/B2)</option>
-                  <option value="Pasaporte">Pasaporte</option>
-                  <option value="Ambas">Ambas</option>
-                </select>
+                <input
+                  required
+                  type="text"
+                  value={nombres}
+                  onChange={(e) => setNombres(e.target.value)}
+                  placeholder="Ingrese el nombre(s)"
+                  className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
+                />
               </div>
+
               <div>
-                <label className="block text-xs font-bold text-[#00006a] mb-1">
-                  Tipo de Paquete *
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  Apellidos <span className="text-[#fa0101]">*</span>
                 </label>
-                <select
-                  value={tipoPaquete}
-                  onChange={(e) => setTipoPaquete(e.target.value)}
-                  className="w-full border border-slate-300 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white focus:outline-none focus:border-[#00006a]"
-                >
-                  <option value="Completo_Mayores55">Completo (Mayores de 55 años)</option>
-                  <option value="Basico_Menores55">Básico (Menores de 55 años)</option>
-                </select>
+                <input
+                  required
+                  type="text"
+                  value={apellidos}
+                  onChange={(e) => setApellidos(e.target.value)}
+                  placeholder="Ingrese los apellidos"
+                  className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
+                />
               </div>
             </div>
 
-            {tipoModelo === 'familiar_usa' ? (
-              <div className="flex flex-col gap-3.5 bg-white p-4 rounded-xl border border-[#00006a]/20 shadow-2xs">
-                <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
-                  1. Datos del Titular (En EE. UU.)
-                </span>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre(s) del Titular *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={nombreUsa}
-                      onChange={(e) => setNombreUsa(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Ej. Alexander"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Apellidos del Titular *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={apellidosUsa}
-                      onChange={(e) => setApellidosUsa(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Ej. Ramírez Ruiz"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Teléfono / WhatsApp *
-                    </label>
-                    <div className="flex gap-2">
-                      <select
-                        value={ladaUsa}
-                        onChange={(e) => setLadaUsa(e.target.value)}
-                        className="px-2.5 py-2 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-[#00006a] bg-slate-50 focus:bg-white focus:outline-none focus:border-[#00006a] shrink-0"
-                      >
-                        <option value="+52">MX +52</option>
-                        <option value="+1">US +1</option>
-                      </select>
-                      <input
-                        required
-                        type="tel"
-                        minLength={10}
-                        maxLength={14}
-                        value={telefonoUsa}
-                        onChange={(e) => handleTelefonoChange(e, setTelefonoUsa)}
-                        className="flex-1 min-w-0 border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                        placeholder="10 dígitos"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Estado en EE. UU. *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={estadoUsa}
-                      onChange={(e) => setEstadoUsa(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Ej. California, Texas"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Medio por el que se enteró el Titular
-                  </label>
+            {/* Fila 2: Teléfono / WhatsApp y País de los solicitantes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  Teléfono / WhatsApp <span className="text-[#fa0101]">*</span>
+                </label>
+                <div className="flex gap-2">
                   <select
-                    value={medio}
-                    onChange={(e) => setMedio(e.target.value)}
-                    className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                    value={lada}
+                    onChange={(e) => setLada(e.target.value)}
+                    className="px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-bold text-[#00006a] bg-slate-50 focus:bg-white focus:outline-none focus:border-[#00006a] shrink-0"
                   >
-                    <option value="Facebook">Facebook</option>
-                    <option value="WhatsApp">WhatsApp Directo</option>
-                    <option value="Recomendación">Recomendación de cliente</option>
-                    <option value="TikTok / Instagram">TikTok / Instagram</option>
-                    <option value="Volante / Tarjeta">Volante / Tarjeta</option>
+                    <option value="+1">+1</option>
+                    <option value="+52">+52</option>
+                    <option value="+502">+502</option>
                   </select>
-                </div>
-
-                <div className="border-t border-slate-200 pt-3.5 mt-1">
-                  <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
-                    2. Datos del Familiar Beneficiario
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Parentesco *
-                    </label>
-                    <select
-                      value={parentescoFamiliar}
-                      onChange={(e) => setParentescoFamiliar(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                    >
-                      <option value="Mamá">Mamá</option>
-                      <option value="Papá">Papá</option>
-                      <option value="Esposo/a">Esposo/a</option>
-                      <option value="Hijo/a">Hijo/a</option>
-                      <option value="Hermano/a">Hermano/a</option>
-                      <option value="Otro">Otro</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre(s) Familiar *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={nombreFamiliar}
-                      onChange={(e) => setNombreFamiliar(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Ej. Isabel"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Apellidos Familiar *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={apellidosFamiliar}
-                      onChange={(e) => setApellidosFamiliar(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Ej. Ruiz"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      País de Residencia *
-                    </label>
-                    <select
-                      value={paisOrigen}
-                      onChange={(e) => handlePaisChange(e.target.value as 'México' | 'Guatemala')}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                    >
-                      <option value="México">México</option>
-                      <option value="Guatemala">Guatemala</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {paisOrigen === 'México' ? 'Estado *' : 'Departamento *'}
-                    </label>
-                    {paisOrigen === 'México' ? (
-                      <select
-                        value={ubicacionDetalle}
-                        onChange={(e) => setUbicacionDetalle(e.target.value)}
-                        className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                      >
-                        {estadosMexico.map((est) => (
-                          <option key={est} value={est}>
-                            {est}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <select
-                        value={ubicacionDetalle}
-                        onChange={(e) => setUbicacionDetalle(e.target.value)}
-                        className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                      >
-                        {departamentosGuatemala.map((dep) => (
-                          <option key={dep} value={dep}>
-                            {dep}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3.5 bg-white p-4 rounded-xl border border-[#00006a]/20 shadow-2xs">
-                <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
-                  Datos del Solicitante Directo
-                </span>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre(s) *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={nombre}
-                      onChange={(e) => setNombre(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Juan"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Ap. Paterno *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={apellidoPaterno}
-                      onChange={(e) => setApellidoPaterno(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="Pérez"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Ap. Materno
-                    </label>
-                    <input
-                      type="text"
-                      value={apellidoMaterno}
-                      onChange={(e) => setApellidoMaterno(e.target.value)}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                      placeholder="López"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Teléfono / WhatsApp *
-                    </label>
-                    <div className="flex gap-2">
-                      <select
-                        value={ladaDirecto}
-                        onChange={(e) => setLadaDirecto(e.target.value)}
-                        className="px-2.5 py-2 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-[#00006a] bg-slate-50 focus:bg-white focus:outline-none focus:border-[#00006a] shrink-0"
-                      >
-                        <option value="+52">MX +52</option>
-                        <option value="+1">US +1</option>
-                      </select>
-                      <input
-                        required
-                        type="tel"
-                        minLength={10}
-                        maxLength={14}
-                        value={telefonoDirecto}
-                        onChange={(e) => handleTelefonoChange(e, setTelefonoDirecto)}
-                        className="flex-1 min-w-0 border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
-                        placeholder="10 dígitos"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      País de Residencia *
-                    </label>
-                    <select
-                      value={paisDirecto}
-                      onChange={(e) => setPaisDirecto(e.target.value as 'México' | 'Guatemala')}
-                      className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                    >
-                      <option value="México">México</option>
-                      <option value="Guatemala">Guatemala</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Medio por el que se enteró
-                  </label>
-                  <select
-                    value={medio}
-                    onChange={(e) => setMedio(e.target.value)}
-                    className="w-full border border-slate-300 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                  >
-                    <option value="Facebook">Facebook</option>
-                    <option value="WhatsApp">WhatsApp Directo</option>
-                    <option value="Recomendación">Recomendación de cliente</option>
-                    <option value="TikTok / Instagram">TikTok / Instagram</option>
-                    <option value="Volante / Tarjeta">Volante / Tarjeta</option>
-                  </select>
-                </div>
-              </div>
-            )}
-
-            {/* Calificación inicial */}
-            <div className="bg-[#00006a]/[0.04] p-4 rounded-xl border border-[#00006a]/20 space-y-2.5">
-              <span className="text-xs font-black text-[#00006a] uppercase tracking-wide block">
-                Calificación del Primer Contacto
-              </span>
-              <select
-                value={estatusDecision}
-                onChange={(e) =>
-                  setEstatusDecision(
-                    e.target.value as 'Analizando' | 'Confirmado_SI' | 'No_Interesado'
-                  )
-                }
-                className="w-full border border-[#00006a]/30 px-3 py-2 rounded-xl bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:border-[#00006a]"
-              >
-                <option value="Analizando">
-                  Lo va a pensar / Consultará con su familia (Enviar a Agenda)
-                </option>
-                <option value="Confirmado_SI">
-                  Sí quiere iniciar de inmediato (Mover a Seguimiento)
-                </option>
-                <option value="No_Interesado">No interesado</option>
-              </select>
-
-              {estatusDecision === 'Analizando' && (
-                <div className="pt-1">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Fecha de Recontacto para la Agenda (Opcional)
-                  </label>
                   <input
-                    type="date"
-                    value={fechaRecontacto}
-                    onChange={(e) => setFechaRecontacto(e.target.value)}
-                    className="w-full border border-slate-300 px-3 py-2 rounded-xl text-xs sm:text-sm bg-white font-semibold text-[#00006a] focus:outline-none focus:border-[#00006a]"
+                    required
+                    type="tel"
+                    minLength={8}
+                    maxLength={14}
+                    value={telefono}
+                    onChange={handleTelefonoChange}
+                    placeholder="10 dígitos"
+                    className="flex-1 min-w-0 border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Si no eliges fecha, el sistema te recordará automáticamente a las 2 semanas.
-                  </p>
                 </div>
-              )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  País de los solicitantes
+                </label>
+                <select
+                  value={paisSolicitantes}
+                  onChange={(e) => setPaisSolicitantes(e.target.value)}
+                  className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-800 bg-white focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
+                >
+                  <option value="Por confirmar">Por confirmar</option>
+                  <option value="México">México</option>
+                  <option value="Guatemala">Guatemala</option>
+                </select>
+              </div>
             </div>
 
+            {/* Fila 3: Origen del prospecto y Asesor responsable */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  Origen del prospecto <span className="text-[#fa0101]">*</span>
+                </label>
+                <select
+                  required
+                  value={origen}
+                  onChange={(e) => setOrigen(e.target.value)}
+                  className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-800 bg-white focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
+                >
+                  <option value="">Seleccionar medio</option>
+                  <option value="Facebook">Facebook</option>
+                  <option value="WhatsApp Directo">WhatsApp Directo</option>
+                  <option value="TikTok / Instagram">TikTok / Instagram</option>
+                  <option value="Recomendación">Recomendación de cliente</option>
+                  <option value="Volante / Tarjeta">Volante / Tarjeta</option>
+                  <option value="Llamada directa">Llamada directa</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                  Asesor responsable <span className="text-[#fa0101]">*</span>
+                </label>
+                <select
+                  required
+                  value={asesorId}
+                  disabled={!esAdmin || cargandoAsesores}
+                  onChange={(e) => setAsesorId(e.target.value)}
+                  className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-800 bg-white focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15 disabled:bg-slate-50 disabled:text-slate-600"
+                >
+                  {cargandoAsesores ? (
+                    <option value="">Cargando asesores...</option>
+                  ) : (
+                    <>
+                      <option value="">Seleccionar asesor</option>
+                      {asesores.map((asesor) => (
+                        <option key={asesor.id} value={asesor.id}>
+                          {asesor.nombre}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Notas iniciales */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Notas / Comentarios Iniciales
+              <label className="block text-sm font-bold text-[#00006a] mb-1.5">
+                Notas iniciales
               </label>
               <textarea
-                rows={2}
-                value={notas}
-                onChange={(e) => setNotas(e.target.value)}
-                className="w-full border border-slate-300 px-3 py-2 rounded-xl text-xs sm:text-sm bg-white focus:outline-none focus:border-[#00006a]"
-                placeholder="Detalles de lo conversado..."
+                rows={3}
+                value={notasIniciales}
+                onChange={(e) => setNotasIniciales(e.target.value)}
+                placeholder="Información relevante del prospecto..."
+                className="w-full border border-slate-300 px-3.5 py-2.5 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#00006a] focus:ring-2 focus:ring-[#00006a]/15"
               />
             </div>
 
-            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-slate-200">
+            {/* Banner informativo de etapa inicial */}
+            <div className="bg-blue-50/80 border border-blue-100 rounded-xl p-3.5 flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
+                </svg>
+              </div>
+              <div className="border-l-2 border-[#00006a]/25 pl-3">
+                <p className="text-sm font-black text-[#00006a]">
+                  Etapa inicial: Nuevos sin contactar
+                </p>
+                <p className="text-xs text-slate-600">
+                  El asesor completará el expediente durante la primera llamada.
+                </p>
+              </div>
+            </div>
+
+            {/* Botones */}
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={limpiarYCerrar}
-                className="w-full sm:w-auto px-4 py-2.5 text-slate-600 font-bold rounded-xl hover:bg-slate-200 text-xs sm:text-sm transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 bg-white border border-slate-300 text-[#00006a] font-bold rounded-xl hover:bg-slate-50 text-sm transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardando}
-                className="w-full sm:w-auto px-6 py-2.5 bg-[#fa0101] hover:bg-red-700 text-white rounded-xl font-bold shadow-sm text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-6 py-2.5 bg-[#fa0101] hover:bg-red-700 text-white rounded-xl font-bold shadow-sm text-sm transition-colors cursor-pointer disabled:opacity-60"
               >
-                {guardando ? 'Guardando...' : 'Guardar Prospecto'}
+                {guardando ? 'Guardando...' : 'Guardar prospecto'}
               </button>
             </div>
           </form>

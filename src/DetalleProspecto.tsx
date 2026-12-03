@@ -1,11 +1,39 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import { supabase } from './supabase';
-import { type ProspectoEditable } from './EditarEstadoModal';
+import CompletarExpedienteModal from './CompletarExpedienteModal';
 import {
   abrirVistaPreviaPDF,
   descargarCotizacionPDF,
+  generarEnlaceLlamada,
   generarEnlaceWhatsApp,
 } from './herramientasCRM';
+import {
+  CATALOGO_SERVICIOS_ACF,
+  DEPARTAMENTOS_GUATEMALA,
+  ESTADOS_EEUU,
+  ESTADOS_MEXICO,
+  ETAPAS_COMERCIALES,
+  OBJECIONES_PRINCIPALES,
+  TARIFAS_ACF,
+  calcularValorPotencial,
+  clasificarUrgencia,
+  esClienteContratado,
+  estiloPrioridad,
+  extraerFechaYYYYMMDD,
+  formatearFechaCorta,
+  formatearFechaHora,
+  formatearMonedaUSD,
+  normalizarEtapaId,
+  obtenerConfigEtapa,
+  obtenerFamiliaresDeProspecto,
+  obtenerHoyLocalISO,
+  obtenerPaisLimpio,
+  obtenerPrecioTarifa,
+  serializarFamiliaresTexto,
+  type CotizacionGuardada,
+  type FamiliarDetalle,
+  type ProspectoCRM,
+} from './tiposCRM';
 
 interface Actividad {
   id: string;
@@ -13,69 +41,19 @@ interface Actividad {
   tipo_interaccion: string;
   detalles: string;
   proximo_recontacto?: string | null;
+  hora_recontacto?: string | null;
+  resultado?: string | null;
+  objecion_principal?: string | null;
+  registrado_por?: string | null;
+  canal_siguiente?: string | null;
   created_at?: string | null;
 }
 
-interface FamiliarParseado {
-  raw: string;
-  parentesco: string | null;
-  nombre: string;
-  etiquetaCorta: string;
-  pais: string;
-  estado: string;
-  tramite: string;
-  activo: boolean;
-  esFallback?: boolean;
-}
-
-interface CotizacionIndividual {
-  servicio: string;
-  precio: string;
-}
-
 interface Props {
-  prospecto: ProspectoEditable;
+  prospecto: ProspectoCRM;
   nombreAsesor?: string;
   onVolver: () => void;
   onActualizado: () => void;
-}
-
-const ESTADOS_MEXICO = [
-  'Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas',
-  'Chihuahua', 'Ciudad de México', 'Coahuila', 'Colima', 'Durango', 'Estado de México',
-  'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit',
-  'Nuevo León', 'Oaxaca', 'Puebla', 'Querétaro', 'Quintana Roo', 'San Luis Potosí',
-  'Sinaloa', 'Sonora', 'Tabasco', 'Tamaulipas', 'Tlaxcala', 'Veracruz', 'Yucatán', 'Zacatecas',
-];
-
-const DEPARTAMENTOS_GUATEMALA = [
-  'Alta Verapaz', 'Baja Verapaz', 'Chimaltenango', 'Chiquimula', 'El Progreso',
-  'Escuintla', 'Guatemala', 'Huehuetenango', 'Izabal', 'Jalapa', 'Jutiapa',
-  'Petén', 'Quetzaltenango', 'Quiché', 'Retalhuleu', 'Sacatepéquez', 'San Marcos',
-  'Santa Rosa', 'Sololá', 'Suchitepéquez', 'Totonicapán', 'Zacapa',
-];
-
-const ETAPAS_CON_PAGO = ['Primer_Pago', 'Seguimiento', 'Cita_Cierre', 'Finalizado'];
-
-const ETIQUETAS_ETAPA: Record<string, string> = {
-  'En Pausa / Agenda': 'En Pausa / Agenda',
-  Nuevos: '1. Contactos / Informes',
-  'Contactos / Informes': '1. Contactos / Informes',
-  Asesoria: '2. Asesoría / Documentos',
-  'Asesoría / Documentos': '2. Asesoría / Documentos',
-  Primer_Pago: '3. Clientes (Primer Pago)',
-  Seguimiento: '4. Seguimiento General',
-  Cita_Cierre: '5. Cita de Cierre',
-  Finalizado: '6. Finalizado',
-  No_Interesado: 'No Interesado',
-};
-
-function obtenerFechaHoyLocal(): string {
-  const ahora = new Date();
-  const anio = ahora.getFullYear();
-  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
-  const dia = String(ahora.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
 }
 
 function obtenerMensajeError(error: unknown): string {
@@ -86,66 +64,14 @@ function obtenerMensajeError(error: unknown): string {
   return 'Error desconocido';
 }
 
-function esClienteActivo(estadoActual?: string | null, pagoActual?: string | null): boolean {
-  return (
-    ETAPAS_CON_PAGO.includes(estadoActual || '') ||
-    pagoActual === 'Abono_Inicial' ||
-    pagoActual === 'Liquidado'
-  );
-}
-
-function parsearFamiliar(
-  raw: string,
-  fallbackPais: string,
-  fallbackEstado: string,
-  fallbackTramite: string
-): FamiliarParseado {
-  let texto = raw.trim();
-  let pais = fallbackPais || 'México';
-  let estado = fallbackEstado || 'Sin especificar';
-  let tramite = fallbackTramite || 'Visa de Turista';
-  let activo = true;
-
-  const matchMeta = texto.match(/\s*\[([^\]]+)\]\s*$/);
-  if (matchMeta) {
-    const partes = matchMeta[1].split('•').map((p) => p.trim());
-    if (partes[0]) pais = partes[0];
-    if (partes[1]) estado = partes[1];
-    if (partes[2]) tramite = partes[2];
-    if (partes[3] && partes[3].toLowerCase().includes('no continúa')) {
-      activo = false;
-    }
-    texto = texto.replace(matchMeta[0], '').trim();
+function badgeResultadoActividad(resultado?: string | null): string {
+  const r = (resultado || '').toLowerCase();
+  if (r.includes('cotiz')) return 'bg-blue-50 text-[#00006a] border-blue-200';
+  if (r.includes('contact') || r.includes('asesor') || r.includes('interes')) {
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   }
-
-  let parentesco: string | null = null;
-  let nombre = texto;
-
-  const matchParentesco = texto.match(/^([^:]{2,20}):\s*(.+)$/);
-  if (matchParentesco) {
-    parentesco = matchParentesco[1].trim();
-    nombre = matchParentesco[2].trim();
-  }
-
-  const etiquetaCorta = parentesco ? `${parentesco}: ${nombre}` : nombre;
-
-  return {
-    raw,
-    parentesco,
-    nombre,
-    etiquetaCorta,
-    pais,
-    estado,
-    tramite,
-    activo,
-  };
-}
-
-function serializarFamiliar(persona: FamiliarParseado, nuevoActivo: boolean): string {
-  const base = persona.parentesco ? `${persona.parentesco}: ${persona.nombre}` : persona.nombre;
-  const meta = [persona.pais, persona.estado, persona.tramite];
-  if (!nuevoActivo) meta.push('No continúa');
-  return `${base} [${meta.join(' • ')}]`;
+  if (r.includes('no interes')) return 'bg-red-50 text-[#fa0101] border-red-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
 }
 
 export default function DetalleProspecto({
@@ -157,70 +83,77 @@ export default function DetalleProspecto({
   const [pestana, setPestana] = useState<'general' | 'familiares' | 'historial' | 'ventas'>(
     'general'
   );
+  const [datosLocales, setDatosLocales] = useState<ProspectoCRM>(prospecto);
+  const [modalExpedienteAbierto, setModalExpedienteAbierto] = useState(false);
 
-  // Datos locales editables del prospecto
-  const [datosLocales, setDatosLocales] = useState<ProspectoEditable>(prospecto);
-  const [editandoInfo, setEditandoInfo] = useState(false);
-  const [telefonoEdit, setTelefonoEdit] = useState(prospecto.telefono || '');
-  const [nacionalidadEdit, setNacionalidadEdit] = useState(prospecto.nacionalidad || '');
-  const [estadoUsaEdit, setEstadoUsaEdit] = useState(prospecto.titular_estado_eeuu || '');
-  const [medioEdit, setMedioEdit] = useState(prospecto.medio_contacto || '');
-  const [tramiteEdit, setTramiteEdit] = useState(prospecto.tipo_tramite || '');
-  const [guardandoInfo, setGuardandoInfo] = useState(false);
-
-  // Control comercial (etapa, docs, pagos, cita, cierre)
-  const [estado, setEstado] = useState(
-    prospecto.estado === 'Contactos / Informes' ? 'Nuevos' : prospecto.estado || 'Nuevos'
-  );
-  const [estatusConfirmacion, setEstatusConfirmacion] = useState('Analizando');
-  const [estatusDocs, setEstatusDocs] = useState(prospecto.estatus_documentos || 'Pendientes');
-  const [estatusPago, setEstatusPago] = useState(prospecto.estatus_pago || 'Pendiente');
-  const [estatusCita, setEstatusCita] = useState(prospecto.estatus_cita || 'Sin_Agendar');
-  const [resultadoTramite, setResultadoTramite] = useState(
-    prospecto.resultado_tramite || 'En_Proceso'
-  );
-  const [notaCierre, setNotaCierre] = useState('');
-  const [guardandoEtapa, setGuardandoEtapa] = useState(false);
+  // Avance comercial (General)
+  const [etapa, setEtapa] = useState(normalizarEtapaId(prospecto.estado));
+  const [resultadoAcercamiento, setResultadoAcercamiento] = useState('Sin contactar');
+  const [prioridad, setPrioridad] = useState(prospecto.prioridad || 'Por determinar');
+  const [objecion, setObjecion] = useState(prospecto.objecion_principal || 'Por determinar');
+  const [guardandoAvance, setGuardandoAvance] = useState(false);
   const [mensajeAvance, setMensajeAvance] = useState<{
     tipo: 'exito' | 'error';
     texto: string;
   } | null>(null);
 
-  // Formulario estructurado para agregar nuevo familiar
-  const [agregandoFamiliar, setAgregandoFamiliar] = useState(false);
-  const [nuevoParentesco, setNuevoParentesco] = useState('Mamá');
-  const [nuevoNombreFamiliar, setNuevoNombreFamiliar] = useState('');
-  const [nuevoApellidosFamiliar, setNuevoApellidosFamiliar] = useState('');
-  const [nuevoPaisFamiliar, setNuevoPaisFamiliar] = useState<'México' | 'Guatemala'>('México');
-  const [nuevoEstadoFamiliar, setNuevoEstadoFamiliar] = useState(ESTADOS_MEXICO[0]);
-  const [nuevoTramiteFamiliar, setNuevoTramiteFamiliar] = useState(
-    prospecto.tipo_tramite || 'Visa de Turista'
-  );
+  // Familiares (Agregar / Editar inline)
+  const [mostrandoFormFamiliar, setMostrandoFormFamiliar] = useState(false);
+  const [familiarEditandoId, setFamiliarEditandoId] = useState<string | null>(null);
+  const [famParentesco, setFamParentesco] = useState('Mamá');
+  const [famNombres, setFamNombres] = useState('');
+  const [famApellidos, setFamApellidos] = useState('');
+  const [famPais, setFamPais] = useState<'México' | 'Guatemala'>('México');
+  const [famEstado, setFamEstado] = useState(ESTADOS_MEXICO[0]);
+  const [famEdad, setFamEdad] = useState('');
+  const [famDestino, setFamDestino] = useState(prospecto.titular_estado_eeuu || '');
+  const [famVisaAntes, setFamVisaAntes] = useState('Por confirmar');
+  const [famPasaporte, setFamPasaporte] = useState('Por confirmar');
+  const [famEstadoEeuuAntes, setFamEstadoEeuuAntes] = useState('Por confirmar');
+  const [famAcompanamiento, setFamAcompanamiento] = useState('Por confirmar');
+  const [famServicio, setFamServicio] = useState('Visa de Turista');
+  const [famPaquete, setFamPaquete] = useState('Completo');
   const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
 
-  // Historial de contactos (tabla actividades)
+  // Historial de contactos
   const [actividades, setActividades] = useState<Actividad[]>([]);
   const [cargandoActividades, setCargandoActividades] = useState(true);
   const [mostrandoFormActividad, setMostrandoFormActividad] = useState(false);
-  const [tipoInteraccion, setTipoInteraccion] = useState('Llamada');
-  const [detallesInteraccion, setDetallesInteraccion] = useState('');
-  const [proximoRecontacto, setProximoRecontacto] = useState('');
+  const [filtroTipoAct, setFiltroTipoAct] = useState('Todas');
+  const [filtroResAct, setFiltroResAct] = useState('Todos');
+  const [ordenAct, setOrdenAct] = useState<'recientes' | 'antiguas'>('recientes');
+
+  const [actCanal, setActCanal] = useState('Llamada');
+  const [actResultado, setActResultado] = useState('Contactado');
+  const [actObjecion, setActObjecion] = useState('Por determinar');
+  const [actDetalles, setActDetalles] = useState('');
+  const [actProximaAccion, setActProximaAccion] = useState('Llamada de seguimiento');
+  const [actFechaSeg, setActFechaSeg] = useState('');
+  const [actHoraSeg, setActHoraSeg] = useState('17:00');
+  const [actCanalSig, setActCanalSig] = useState('Llamada');
   const [guardandoActividad, setGuardandoActividad] = useState(false);
 
-  // Ventas / Cotización PDF
+  // Ventas y Cotización
   const [tipoCotizacion, setTipoCotizacion] = useState<'unico' | 'varios'>('unico');
-  const [servicioCotizacion, setServicioCotizacion] = useState(
-    prospecto.tipo_tramite || 'Visa de turista particular'
+  const [servicioSeleccionado, setServicioSeleccionado] = useState<string>(
+    CATALOGO_SERVICIOS_ACF[0].nombre
   );
-  const [beneficiariosSeleccionados, setBeneficiariosSeleccionados] = useState<string[]>([]);
-  const [precioPorPersona, setPrecioPorPersona] = useState('600');
-  const [cotizacionesPorPersona, setCotizacionesPorPersona] = useState<
-    Record<string, CotizacionIndividual>
-  >({});
-  const [pagoInicial, setPagoInicial] = useState('300');
-  const [condicionesCotizacion, setCondicionesCotizacion] = useState(
-    'Pago en 2 partes: anticipo al iniciar y liquidación antes de la cita.'
+  const [serviciosPorSolicitante, setServiciosPorSolicitante] = useState<Record<string, string>>(
+    {}
   );
+  const [idsIncluidos, setIdsIncluidos] = useState<string[]>([]);
+  const [estadoContratacion, setEstadoContratacion] = useState(
+    prospecto.estado_contratacion || 'Pendiente de contratación'
+  );
+  const [pagosConfirmadosInput, setPagosConfirmadosInput] = useState(
+    String(Number(prospecto.pagos_confirmados) || 0)
+  );
+  const [mostrandoHistorialCot, setMostrandoHistorialCot] = useState(false);
+  const [guardandoCotizacion, setGuardandoCotizacion] = useState(false);
+  const [mensajeCotizacion, setMensajeCotizacion] = useState<{
+    tipo: 'exito' | 'error';
+    texto: string;
+  } | null>(null);
   const [procesandoPDF, setProcesandoPDF] = useState<'descarga' | 'preview' | null>(null);
 
   const cargarBitacora = async (idProspecto: string) => {
@@ -240,535 +173,420 @@ export default function DetalleProspecto({
 
   useEffect(() => {
     setDatosLocales(prospecto);
-    setTelefonoEdit(prospecto.telefono || '');
-    setNacionalidadEdit(prospecto.nacionalidad || '');
-    setEstadoUsaEdit(prospecto.titular_estado_eeuu || '');
-    setMedioEdit(prospecto.medio_contacto || '');
-    setTramiteEdit(prospecto.tipo_tramite || '');
-    setEstado(
-      prospecto.estado === 'Contactos / Informes' ? 'Nuevos' : prospecto.estado || 'Nuevos'
+    setEtapa(
+      prospecto.estado === 'No_Interesado'
+        ? 'No_Interesado'
+        : normalizarEtapaId(prospecto.estado)
     );
-    setEstatusConfirmacion('Analizando');
-    setEstatusDocs(prospecto.estatus_documentos || 'Pendientes');
-    setEstatusPago(prospecto.estatus_pago || 'Pendiente');
-    setEstatusCita(prospecto.estatus_cita || 'Sin_Agendar');
-    setResultadoTramite(prospecto.resultado_tramite || 'En_Proceso');
+    setPrioridad(prospecto.prioridad || 'Por determinar');
+    setObjecion(prospecto.objecion_principal || 'Por determinar');
+    setEstadoContratacion(prospecto.estado_contratacion || 'Pendiente de contratación');
+    setPagosConfirmadosInput(String(Number(prospecto.pagos_confirmados) || 0));
     setMensajeAvance(null);
-    setServicioCotizacion(prospecto.tipo_tramite || 'Visa de turista particular');
-    setNuevoTramiteFamiliar(prospecto.tipo_tramite || 'Visa de Turista');
+    setMensajeCotizacion(null);
 
-    const paisInicial = prospecto.familiar_pais === 'Guatemala' ? 'Guatemala' : 'México';
-    setNuevoPaisFamiliar(paisInicial);
-    if (paisInicial === 'Guatemala') {
-      setNuevoEstadoFamiliar(
-        prospecto.familiar_estado && DEPARTAMENTOS_GUATEMALA.includes(prospecto.familiar_estado)
-          ? prospecto.familiar_estado
-          : DEPARTAMENTOS_GUATEMALA[0]
-      );
-    } else {
-      setNuevoEstadoFamiliar(
-        prospecto.familiar_estado && ESTADOS_MEXICO.includes(prospecto.familiar_estado)
-          ? prospecto.familiar_estado
-          : ESTADOS_MEXICO[0]
-      );
-    }
+    const fams = obtenerFamiliaresDeProspecto(prospecto);
+    const activosIds = fams
+      .filter((f) => f.estado_contratacion !== 'No continúa')
+      .map((f) => f.id);
+    setIdsIncluidos(activosIds);
 
-    const fallbackPais = prospecto.familiar_pais || prospecto.nacionalidad || 'México';
-    const fallbackEstado = prospecto.familiar_estado || 'Sin especificar';
-    const fallbackTramite = prospecto.tipo_tramite || 'Visa de Turista';
-    const parseadosInicial = (prospecto.familiar_nombre || '')
-      .split(/\n|,|;/)
-      .map((f) => f.trim())
-      .filter((f) => f && f !== '-')
-      .map((raw) => parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite));
-
-    const activosInicial = parseadosInicial.filter((p) => p.activo).map((p) => p.etiquetaCorta);
-    setBeneficiariosSeleccionados(
-      activosInicial.length > 0 ? activosInicial : [`${prospecto.nombre_cliente} (Para sí mismo)`]
-    );
-
-    const mapaInicial: Record<string, CotizacionIndividual> = {};
-    parseadosInicial.forEach((p) => {
-      mapaInicial[p.etiquetaCorta] = {
-        servicio: p.tramite || fallbackTramite,
-        precio: '600',
-      };
+    const mapaServ: Record<string, string> = {};
+    fams.forEach((f) => {
+      const cat =
+        CATALOGO_SERVICIOS_ACF.find(
+          (c) => c.tramite === f.servicio && c.paquete === f.paquete
+        ) || CATALOGO_SERVICIOS_ACF[0];
+      mapaServ[f.id] = cat.nombre;
     });
-    setCotizacionesPorPersona(mapaInicial);
+    setServiciosPorSolicitante(mapaServ);
+
+    const catPrincipal =
+      CATALOGO_SERVICIOS_ACF.find(
+        (c) =>
+          c.tramite === prospecto.tipo_tramite &&
+          (!prospecto.tipo_paquete ||
+            prospecto.tipo_paquete.toLowerCase().includes(c.paquete.toLowerCase()))
+      ) || CATALOGO_SERVICIOS_ACF[0];
+    setServicioSeleccionado(catPrincipal.nombre);
 
     void cargarBitacora(prospecto.id);
   }, [prospecto]);
 
-  const fallbackPais = datosLocales.familiar_pais || datosLocales.nacionalidad || 'México';
-  const fallbackEstado = datosLocales.familiar_estado || 'Sin especificar';
-  const fallbackTramite = datosLocales.tipo_tramite || 'Visa de Turista';
+  const familiares = obtenerFamiliaresDeProspecto(datosLocales);
+  const familiaresActivos = familiares.filter((f) => f.estado_contratacion !== 'No continúa');
+  const paisPrincipal = obtenerPaisLimpio(datosLocales);
+  const esCliente = esClienteContratado(datosLocales);
+  const prioEstilo = estiloPrioridad(datosLocales.prioridad);
+  const etapaActualConfig = obtenerConfigEtapa(datosLocales.estado);
+  const valorPotencial = calcularValorPotencial(datosLocales);
 
-  const familiaresRawLista = (datosLocales.familiar_nombre || '')
-    .split(/\n|,|;/)
-    .map((f) => f.trim())
-    .filter((f) => f && f !== '-');
+  const ultimaActividad = actividades[0] || null;
+  const fechaUltimoContacto =
+    datosLocales.ultimo_contacto || ultimaActividad?.fecha_interaccion || null;
+  const actividadConSeguimiento = actividades.find((a) => Boolean(a.proximo_recontacto)) || null;
+  const fechaProximoSeg =
+    datosLocales.proximo_seguimiento || actividadConSeguimiento?.proximo_recontacto || null;
+  const horaProximoSeg = actividadConSeguimiento?.hora_recontacto || null;
+  const urgenciaActual = clasificarUrgencia(datosLocales, fechaProximoSeg);
 
-  const familiaresParseados: FamiliarParseado[] =
-    familiaresRawLista.length > 0
-      ? familiaresRawLista.map((raw) =>
-          parsearFamiliar(raw, fallbackPais, fallbackEstado, fallbackTramite)
-        )
-      : [
-          {
-            raw: datosLocales.nombre_cliente,
-            parentesco: 'Titular',
-            nombre: `${datosLocales.nombre_cliente} (Para sí mismo)`,
-            etiquetaCorta: `${datosLocales.nombre_cliente} (Para sí mismo)`,
-            pais: fallbackPais,
-            estado: fallbackEstado,
-            tramite: fallbackTramite,
-            activo: true,
-            esFallback: true,
-          },
-        ];
-
-  const familiaresActivos = familiaresParseados.filter((f) => f.activo);
-  const opcionesBeneficiariosActivos = familiaresActivos.map((f) => f.etiquetaCorta);
-
-  const esCliente = esClienteActivo(datosLocales.estado, datosLocales.estatus_pago);
-  const esFinalizado = estado === 'Finalizado';
-  const esNoInteresado = estado === 'No_Interesado';
-  const esDenegado = esFinalizado && resultadoTramite === 'Denegado';
-  const faltaResultadoFinal = esFinalizado && resultadoTramite === 'En_Proceso';
-  const requiereLiquidacion =
-    esFinalizado && resultadoTramite === 'Aprobado' && estatusPago !== 'Liquidado';
-  const requierePagoYEstaPendiente =
-    ETAPAS_CON_PAGO.includes(estado) && estatusPago === 'Pendiente' && !esDenegado;
-
-  const proximoSeguimiento = actividades.find((a) => Boolean(a.proximo_recontacto));
-
-  const linkWhatsAppDirecto = generarEnlaceWhatsApp(
+  const linkWADirecto = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola ${datosLocales.nombre_cliente}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite de ${datosLocales.tipo_tramite || 'asesoría migratoria'}.`,
+    `Hola ${datosLocales.nombre_cliente}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite migratorio.`,
     datosLocales.nacionalidad
   );
+  const linkLlamada = generarEnlaceLlamada(datosLocales.telefono);
 
-  const seleccionActiva = beneficiariosSeleccionados.filter((etiqueta) =>
-    opcionesBeneficiariosActivos.includes(etiqueta)
+  // ======================================================
+  // CÁLCULOS OFICIALES DE COTIZACIÓN ACF
+  // ======================================================
+  const catalogoActual =
+    CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === servicioSeleccionado) ||
+    CATALOGO_SERVICIOS_ACF[0];
+
+  const solicitantesCotizados = familiaresActivos.filter((f) => idsIncluidos.includes(f.id));
+  const listaCotizados =
+    solicitantesCotizados.length > 0 ? solicitantesCotizados : familiaresActivos;
+  const numCotizados = listaCotizados.length;
+
+  const obtenerPrecioSolicitante = (f: FamiliarDetalle): number => {
+    if (tipoCotizacion === 'unico') return catalogoActual.precio;
+    const nombreServ = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
+    const cat =
+      CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === nombreServ) || CATALOGO_SERVICIOS_ACF[0];
+    return cat.precio;
+  };
+
+  const valorPropuestaUSD = listaCotizados.reduce(
+    (acum, f) => acum + obtenerPrecioSolicitante(f),
+    0
   );
-  const personasSeleccionadas =
-    seleccionActiva.length > 0 ? seleccionActiva : opcionesBeneficiariosActivos;
-
-  const obtenerCotizacionIndividual = (etiqueta: string): CotizacionIndividual => {
-    const guardado = cotizacionesPorPersona[etiqueta];
-    if (guardado) return guardado;
-    const familiar = familiaresParseados.find((f) => f.etiquetaCorta === etiqueta);
-    return {
-      servicio: familiar?.tramite || servicioCotizacion || 'Visa de Turista',
-      precio: precioPorPersona || '600',
-    };
-  };
-
-  const actualizarCotizacionIndividual = (
-    etiqueta: string,
-    campo: 'servicio' | 'precio',
-    valor: string
-  ) => {
-    setCotizacionesPorPersona((prev) => ({
-      ...prev,
-      [etiqueta]: {
-        ...obtenerCotizacionIndividual(etiqueta),
-        [campo]: valor,
-      },
-    }));
-  };
-
-  const precioNum = Math.max(0, Number(precioPorPersona) || 0);
-  const pagoInicialNum = Math.max(0, Number(pagoInicial) || 0);
-
-  const totalUSD =
-    tipoCotizacion === 'varios'
-      ? personasSeleccionadas.reduce((acum, etiqueta) => {
-          const item = obtenerCotizacionIndividual(etiqueta);
-          return acum + Math.max(0, Number(item.precio) || 0);
-        }, 0)
-      : precioNum * personasSeleccionadas.length;
-
-  const personasParaPDF =
-    tipoCotizacion === 'varios'
-      ? personasSeleccionadas.map((etiqueta) => {
-          const item = obtenerCotizacionIndividual(etiqueta);
-          const monto = Math.max(0, Number(item.precio) || 0);
-          return `${etiqueta} — ${item.servicio} ($${monto.toLocaleString('en-US')} USD)`;
-        })
-      : personasSeleccionadas;
-
-  const servicioResumen =
-    tipoCotizacion === 'varios'
-      ? 'Cotización personalizada por beneficiario'
-      : servicioCotizacion;
-
-  const precioBasePDF =
-    tipoCotizacion === 'varios'
-      ? personasSeleccionadas.length > 0
-        ? totalUSD / personasSeleccionadas.length
-        : 0
-      : precioNum;
+  const pagoInicialRequeridoUSD = numCotizados * TARIFAS_ACF.PAGO_INICIAL_POR_PERSONA;
+  const montoGestionRequeridoUSD = numCotizados * TARIFAS_ACF.MONTO_GESTION_POR_PERSONA;
+  const pagosConfirmadosNum = Math.max(0, Number(pagosConfirmadosInput) || 0);
+  const saldoPendienteUSD = Math.max(0, valorPropuestaUSD - pagosConfirmadosNum);
+  const comisionPotencialUSD = numCotizados * TARIFAS_ACF.COMISION_POR_PERSONA;
 
   const referenciaPDF = `ACF-${datosLocales.id.slice(0, 6).toUpperCase()}`;
+  const historialCotizaciones: CotizacionGuardada[] = Array.isArray(datosLocales.cotizaciones)
+    ? datosLocales.cotizaciones
+    : [];
+  const estadoCotizacionBadge =
+    historialCotizaciones.length > 0 ? historialCotizaciones[0].estado : 'Borrador';
+
+  const personasParaPDF =
+    listaCotizados.length > 0
+      ? listaCotizados.map((f) => {
+          const nombre = `${f.nombres} ${f.apellidos}`.trim();
+          const base = `${f.parentesco}: ${nombre}`;
+          if (tipoCotizacion === 'varios') {
+            const serv = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
+            const monto = obtenerPrecioSolicitante(f);
+            return `${base} — ${serv} (${formatearMonedaUSD(monto)})`;
+          }
+          return base;
+        })
+      : [datosLocales.nombre_cliente];
+
+  const servicioResumenPDF =
+    tipoCotizacion === 'varios' ? 'Cotización personalizada por solicitante' : catalogoActual.nombre;
 
   const datosPDF = {
     idReferencia: referenciaPDF,
     nombreCliente: datosLocales.nombre_cliente,
     telefono: datosLocales.telefono,
-    servicio: servicioResumen,
+    servicio: servicioResumenPDF,
     personasIncluidas: personasParaPDF,
-    precioPorPersona: precioBasePDF,
-    pagoInicial: pagoInicialNum,
-    condiciones: condicionesCotizacion,
-    asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Amor Cruzando Fronteras',
+    precioPorPersona:
+      tipoCotizacion === 'varios' && numCotizados > 0
+        ? valorPropuestaUSD / numCotizados
+        : catalogoActual.precio,
+    pagoInicial: pagoInicialRequeridoUSD,
+    montoGestion: montoGestionRequeridoUSD,
+    pagosConfirmados: pagosConfirmadosNum,
+    condiciones: 'Liquidación: una semana antes de la cita consular.',
+    asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
   };
 
-  const totalFormateado = totalUSD.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-  const linkWhatsAppCotizacion = generarEnlaceWhatsApp(
+  const linkWACotizacion = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `👋 Hola, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
-      `Hemos preparado su cotización correspondiente al servicio de *${servicioResumen}.* 👥\n\n` +
-      `💰 *Total de servicios:* $${totalFormateado} USD\n\n` +
-      `📄 *Referencia:* ${referenciaPDF}\n\n` +
-      `📎 Enseguida le compartiremos el documento PDF con todos los detalles de su cotización.\n\n` +
-      `🤝 Estamos a sus órdenes para resolver sus dudas y acompañarle durante este proceso.\n\n` +
-      `❤️ *Amor Cruzando Fronteras*\n` +
-      `_Uniendo familias más allá de las fronteras._ ✈️`,
+    `Hola, le saludamos de *Amor Cruzando Fronteras.* \n\n` +
+      `Hemos preparado su cotización para *${servicioResumenPDF}* (${numCotizados} ${
+        numCotizados === 1 ? 'solicitante' : 'solicitantes'
+      }).\n\n` +
+      `*Total de servicios:* ${formatearMonedaUSD(valorPropuestaUSD)}\n` +
+      `*Pago inicial requerido:* ${formatearMonedaUSD(pagoInicialRequeridoUSD)}\n` +
+      `*Monto requerido para gestionar:* ${formatearMonedaUSD(montoGestionRequeridoUSD)}\n` +
+      `*Referencia:* ${referenciaPDF}\n\n` +
+      `Enseguida le compartimos el documento PDF con todos los detalles. Estamos a sus órdenes.`,
     datosLocales.nacionalidad
   );
 
-  const handleCambioPaisNuevoFamiliar = (pais: 'México' | 'Guatemala') => {
-    setNuevoPaisFamiliar(pais);
-    setNuevoEstadoFamiliar(pais === 'México' ? ESTADOS_MEXICO[0] : DEPARTAMENTOS_GUATEMALA[0]);
-  };
-
-  const guardarInfoGeneral = async (e: FormEvent) => {
-    e.preventDefault();
-    setGuardandoInfo(true);
-    try {
-      const { error } = await supabase
-        .from('prospectos')
-        .update({
-          telefono: telefonoEdit.trim() || null,
-          nacionalidad: nacionalidadEdit.trim() || null,
-          titular_estado_eeuu: estadoUsaEdit.trim() || null,
-          medio_contacto: medioEdit.trim() || null,
-          tipo_tramite: tramiteEdit.trim() || null,
-        })
-        .eq('id', datosLocales.id);
-
-      if (error) throw error;
-
-      setDatosLocales((prev) => ({
-        ...prev,
-        telefono: telefonoEdit.trim() || null,
-        nacionalidad: nacionalidadEdit.trim() || null,
-        titular_estado_eeuu: estadoUsaEdit.trim() || null,
-        medio_contacto: medioEdit.trim() || null,
-        tipo_tramite: tramiteEdit.trim() || null,
-      }));
-      setServicioCotizacion(tramiteEdit.trim() || 'Visa de turista particular');
-      setEditandoInfo(false);
-      onActualizado();
-    } catch (error: unknown) {
-      alert(`No se pudo guardar la información general: ${obtenerMensajeError(error)}`);
-    } finally {
-      setGuardandoInfo(false);
-    }
-  };
-
-  const guardarAvanceComercial = async (e: FormEvent) => {
+  // ======================================================
+  // ACCIONES DE GUARDADO
+  // ======================================================
+  const guardarAvanceComercial = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     setMensajeAvance(null);
-
-    if (faltaResultadoFinal) {
-      setMensajeAvance({
-        tipo: 'error',
-        texto:
-          "Para finalizar el trámite debes seleccionar si fue 'Aprobado' o 'Denegado / Cancelado'.",
-      });
-      return;
-    }
-
-    if (ETAPAS_CON_PAGO.includes(estado) && estatusDocs === 'Pendientes' && !esDenegado) {
-      setMensajeAvance({
-        tipo: 'error',
-        texto:
-          'No puedes avanzar a pagos, citas o cierre si los documentos siguen marcados como pendientes.',
-      });
-      return;
-    }
-
-    if (requierePagoYEstaPendiente) {
-      setMensajeAvance({
-        tipo: 'error',
-        texto:
-          "No puedes avanzar a 'Primer Pago' ni a etapas posteriores mientras el pago siga en 'Pendiente de Pago'.",
-      });
-      return;
-    }
-
-    if (requiereLiquidacion) {
-      setMensajeAvance({
-        tipo: 'error',
-        texto:
-          "Para concluir un trámite como 'Aprobado' y archivarlo, el Estado de Pagos debe estar en 'Trámite Liquidado'.",
-      });
-      return;
-    }
-
-    setGuardandoEtapa(true);
-    const fechaHoy = obtenerFechaHoyLocal();
+    setGuardandoAvance(true);
 
     try {
-      const { error: updateError } = await supabase
-        .from('prospectos')
-        .update({
-          estado,
-          estatus_documentos: estatusDocs,
-          estatus_pago: estatusPago,
-          estatus_cita: estatusCita,
-          resultado_tramite: resultadoTramite,
-        })
-        .eq('id', datosLocales.id);
-
-      if (updateError) throw updateError;
-
-      if (esFinalizado || notaCierre.trim()) {
-        const notaBitacora =
-          notaCierre.trim() ||
-          `Trámite finalizado (${
-            resultadoTramite === 'Aprobado' ? 'Aprobado y Liquidado' : 'Denegado / Cancelado'
-          }).`;
-
-        const { error: actError } = await supabase.from('actividades').insert([
-          {
-            prospecto_id: datosLocales.id,
-            tipo_interaccion: esFinalizado ? 'Cierre de Trámite' : 'Actualización Comercial',
-            fecha_interaccion: fechaHoy,
-            detalles: notaBitacora,
-            proximo_recontacto: null,
-          },
-        ]);
-        if (actError) throw actError;
-      }
-
-      if (esFinalizado) {
-        const etiquetaEstatus =
-          resultadoTramite === 'Aprobado'
-            ? 'Finalizado - Aprobado (Liquidado)'
-            : 'Finalizado - Denegado';
-
-        const { error: histError } = await supabase.from('historial_clientes').insert([
-          {
-            fecha_contacto: fechaHoy,
-            responsable: nombreAsesor || datosLocales.vendedor_nombre || 'CRM ACF',
-            nombre_contacto: datosLocales.nombre_cliente,
-            telefono: datosLocales.telefono || 'S/N',
-            pais: datosLocales.familiar_pais || datosLocales.nacionalidad || 'México',
-            estado_usa: datosLocales.titular_estado_eeuu || '',
-            familiares_traer:
-              familiaresActivos.length > 0
-                ? familiaresActivos.map((f) => f.etiquetaCorta).join(', ')
-                : '-',
-            medio: datosLocales.medio_contacto || 'CRM ACF',
-            estatus: etiquetaEstatus,
-            notas_adicionales:
-              notaCierre.trim() ||
-              `Trámite: ${datosLocales.tipo_tramite || 'Visa de Turista'} | Resultado: ${resultadoTramite}`,
-          },
-        ]);
-        if (histError) throw histError;
-
-        onActualizado();
-        onVolver();
-        return;
-      }
-
-      setDatosLocales((prev) => ({
-        ...prev,
-        estado,
-        estatus_documentos: estatusDocs,
-        estatus_pago: estatusPago,
-        estatus_cita: estatusCita,
-        resultado_tramite: resultadoTramite,
-      }));
-      setNotaCierre('');
-      await cargarBitacora(datosLocales.id);
-      onActualizado();
-      setMensajeAvance({
-        tipo: 'exito',
-        texto: 'Avance comercial guardado correctamente.',
-      });
-    } catch (error: unknown) {
-      setMensajeAvance({
-        tipo: 'error',
-        texto: `Error al guardar cambios: ${obtenerMensajeError(error)}`,
-      });
-    } finally {
-      setGuardandoEtapa(false);
-    }
-  };
-
-  const guardarNuevoFamiliar = async (e: FormEvent) => {
-    e.preventDefault();
-    const nombreLimpio = nuevoNombreFamiliar.trim().replace(/[,;]/g, '');
-    const apellidosLimpio = nuevoApellidosFamiliar.trim().replace(/[,;]/g, '');
-    if (!nombreLimpio || !apellidosLimpio) return;
-
-    const nombreCompleto = `${nombreLimpio} ${apellidosLimpio}`;
-    const entradaFormateada = `${nuevoParentesco}: ${nombreCompleto} [${nuevoPaisFamiliar} • ${nuevoEstadoFamiliar} • ${nuevoTramiteFamiliar}]`;
-    const etiquetaCorta = `${nuevoParentesco}: ${nombreCompleto}`;
-
-    setGuardandoFamiliar(true);
-    try {
-      const nuevaLista = [...familiaresRawLista, entradaFormateada];
-      const cadenaActualizada = nuevaLista.join(', ');
-
-      const payload: Record<string, string | null> = {
-        familiar_nombre: cadenaActualizada,
+      const esVentaConcretada = etapa === 'Primer_Pago';
+      const payload: Record<string, unknown> = {
+        estado: etapa,
+        prioridad,
+        objecion_principal: objecion,
       };
-      if (!datosLocales.familiar_pais) {
-        payload.familiar_pais = nuevoPaisFamiliar;
-      }
-      if (!datosLocales.familiar_estado) {
-        payload.familiar_estado = nuevoEstadoFamiliar;
+
+      if (esVentaConcretada) {
+        payload.estatus_pago = 'Abono_Inicial';
+        payload.estado_contratacion = 'Pago inicial confirmado';
+        if ((Number(datosLocales.pagos_confirmados) || 0) === 0 && pagoInicialRequeridoUSD > 0) {
+          payload.pagos_confirmados = pagoInicialRequeridoUSD;
+        }
       }
 
       const { error } = await supabase
         .from('prospectos')
         .update(payload)
         .eq('id', datosLocales.id);
-
       if (error) throw error;
 
-      setDatosLocales((prev) => ({
-        ...prev,
-        familiar_nombre: cadenaActualizada,
-        familiar_pais: prev.familiar_pais || nuevoPaisFamiliar,
-        familiar_estado: prev.familiar_estado || nuevoEstadoFamiliar,
-      }));
-      setBeneficiariosSeleccionados((prev) => {
-        const filtrados = prev.filter((item) => !item.includes('(Para sí mismo)'));
-        return filtrados.includes(etiquetaCorta) ? filtrados : [...filtrados, etiquetaCorta];
-      });
-      setCotizacionesPorPersona((prev) => ({
-        ...prev,
-        [etiquetaCorta]: {
-          servicio: nuevoTramiteFamiliar,
-          precio: precioPorPersona || '600',
-        },
-      }));
-
-      setNuevoParentesco('Mamá');
-      setNuevoNombreFamiliar('');
-      setNuevoApellidosFamiliar('');
-      setNuevoTramiteFamiliar(datosLocales.tipo_tramite || 'Visa de Turista');
-      setAgregandoFamiliar(false);
-      onActualizado();
-    } catch (error: unknown) {
-      alert(`No se pudo agregar el familiar: ${obtenerMensajeError(error)}`);
-    } finally {
-      setGuardandoFamiliar(false);
-    }
-  };
-
-  const toggleEstadoFamiliar = async (indice: number, persona: FamiliarParseado) => {
-    const nuevoActivo = !persona.activo;
-    setGuardandoFamiliar(true);
-    try {
-      const nuevaLista = familiaresRawLista.map((item, idx) =>
-        idx === indice ? serializarFamiliar(persona, nuevoActivo) : item
-      );
-      const cadenaActualizada = nuevaLista.join(', ');
-
-      const { error } = await supabase
-        .from('prospectos')
-        .update({ familiar_nombre: cadenaActualizada })
-        .eq('id', datosLocales.id);
-
-      if (error) throw error;
-
-      setDatosLocales((prev) => ({
-        ...prev,
-        familiar_nombre: cadenaActualizada,
-      }));
-
-      if (!nuevoActivo) {
-        setBeneficiariosSeleccionados((prev) =>
-          prev.filter((item) => item !== persona.etiquetaCorta)
-        );
-      } else {
-        setBeneficiariosSeleccionados((prev) =>
-          prev.includes(persona.etiquetaCorta) ? prev : [...prev, persona.etiquetaCorta]
-        );
+      if (resultadoAcercamiento !== 'Sin contactar') {
+        await supabase.from('actividades').insert([
+          {
+            prospecto_id: datosLocales.id,
+            tipo_interaccion: 'Actualización comercial',
+            fecha_interaccion: obtenerHoyLocalISO(),
+            detalles: `Etapa actualizada a ${
+              etapa === 'No_Interesado' ? 'No interesado' : obtenerConfigEtapa(etapa).titulo
+            }. Prioridad: ${prioridad}.`,
+            resultado: resultadoAcercamiento,
+            objecion_principal: objecion !== 'Por determinar' ? objecion : null,
+            registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
+          },
+        ]);
       }
 
+      setDatosLocales((prev) => ({
+        ...prev,
+        estado: etapa,
+        prioridad,
+        objecion_principal: objecion,
+        estatus_pago: esVentaConcretada ? 'Abono_Inicial' : prev.estatus_pago,
+        estado_contratacion: esVentaConcretada
+          ? 'Pago inicial confirmado'
+          : prev.estado_contratacion,
+      }));
+
+      await cargarBitacora(datosLocales.id);
       onActualizado();
+      setMensajeAvance({
+        tipo: 'exito',
+        texto: esVentaConcretada
+          ? '¡Venta concretada! El prospecto pasó a Cliente con pago inicial confirmado.'
+          : 'Avance comercial guardado correctamente.',
+      });
     } catch (error: unknown) {
-      alert(`No se pudo actualizar el estado del familiar: ${obtenerMensajeError(error)}`);
+      setMensajeAvance({
+        tipo: 'error',
+        texto: `Error al guardar: ${obtenerMensajeError(error)}`,
+      });
     } finally {
-      setGuardandoFamiliar(false);
+      setGuardandoAvance(false);
     }
   };
 
-  const eliminarFamiliar = async (indice: number, etiqueta: string) => {
-    if (!window.confirm(`¿Deseas quitar a "${etiqueta}" de la lista de familiares?`)) return;
+  const abrirNuevoFamiliar = () => {
+    setFamiliarEditandoId(null);
+    setFamParentesco('Mamá');
+    setFamNombres('');
+    setFamApellidos('');
+    const paisDef: 'México' | 'Guatemala' = paisPrincipal === 'Guatemala' ? 'Guatemala' : 'México';
+    setFamPais(paisDef);
+    setFamEstado(paisDef === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]);
+    setFamEdad('');
+    setFamDestino(datosLocales.titular_estado_eeuu || '');
+    setFamVisaAntes('Por confirmar');
+    setFamPasaporte('Por confirmar');
+    setFamEstadoEeuuAntes('Por confirmar');
+    setFamAcompanamiento('Por confirmar');
+    setFamServicio(
+      datosLocales.tipo_tramite && datosLocales.tipo_tramite !== 'Por confirmar'
+        ? datosLocales.tipo_tramite
+        : 'Visa de Turista'
+    );
+    setFamPaquete('Completo');
+    setMostrandoFormFamiliar(true);
+  };
 
+  const abrirEditarFamiliar = (f: FamiliarDetalle) => {
+    setFamiliarEditandoId(f.id);
+    setFamParentesco(f.parentesco || 'Familiar');
+    setFamNombres(f.nombres);
+    setFamApellidos(f.apellidos);
+    setFamPais(f.pais === 'Guatemala' ? 'Guatemala' : 'México');
+    setFamEstado(f.estado || ESTADOS_MEXICO[0]);
+    setFamEdad(f.edad || '');
+    setFamDestino(f.destino_eeuu || datosLocales.titular_estado_eeuu || '');
+    setFamVisaAntes(f.solicito_visa_antes || 'Por confirmar');
+    setFamPasaporte(f.cuenta_pasaporte || 'Por confirmar');
+    setFamEstadoEeuuAntes(f.estado_en_eeuu_antes || 'Por confirmar');
+    setFamAcompanamiento(f.acompanamiento_especial || 'Por confirmar');
+    setFamServicio(f.servicio || 'Visa de Turista');
+    setFamPaquete(f.paquete || 'Completo');
+    setMostrandoFormFamiliar(true);
+  };
+
+  const persistirListaFamiliares = async (nuevaLista: FamiliarDetalle[]) => {
     setGuardandoFamiliar(true);
     try {
-      const nuevaLista = familiaresRawLista.filter((_, idx) => idx !== indice);
-      const cadenaActualizada = nuevaLista.length > 0 ? nuevaLista.join(', ') : null;
+      const activos = nuevaLista.filter((f) => f.estado_contratacion !== 'No continúa');
+      const nuevoValor = activos.reduce(
+        (acc, f) => acc + (Number(f.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO),
+        0
+      );
+      const primer = nuevaLista[0];
 
       const { error } = await supabase
         .from('prospectos')
-        .update({ familiar_nombre: cadenaActualizada })
+        .update({
+          familiares_detalle: nuevaLista,
+          familiar_nombre: serializarFamiliaresTexto(nuevaLista),
+          familiar_pais: primer ? primer.pais : datosLocales.familiar_pais,
+          familiar_estado: primer ? primer.estado : datosLocales.familiar_estado,
+          valor_potencial: nuevoValor,
+          expediente_completo: nuevaLista.length > 0 ? true : datosLocales.expediente_completo,
+        })
         .eq('id', datosLocales.id);
 
       if (error) throw error;
 
       setDatosLocales((prev) => ({
         ...prev,
-        familiar_nombre: cadenaActualizada,
+        familiares_detalle: nuevaLista,
+        familiar_nombre: serializarFamiliaresTexto(nuevaLista),
+        familiar_pais: primer ? primer.pais : prev.familiar_pais,
+        familiar_estado: primer ? primer.estado : prev.familiar_estado,
+        valor_potencial: nuevoValor,
+        expediente_completo: nuevaLista.length > 0 ? true : prev.expediente_completo,
       }));
-      setBeneficiariosSeleccionados((prev) => prev.filter((item) => item !== etiqueta));
+      setIdsIncluidos(activos.map((f) => f.id));
       onActualizado();
     } catch (error: unknown) {
-      alert(`No se pudo quitar el familiar: ${obtenerMensajeError(error)}`);
+      alert(`No se pudo actualizar los familiares: ${obtenerMensajeError(error)}`);
     } finally {
       setGuardandoFamiliar(false);
     }
   };
 
-  const guardarActividad = async (e: FormEvent) => {
+  const guardarFamiliar = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!detallesInteraccion.trim() && !proximoRecontacto) {
-      alert('Escribe los detalles del contacto o selecciona una fecha de próximo seguimiento.');
+    if (!famNombres.trim() || !famApellidos.trim()) return;
+
+    const nuevoObjeto: FamiliarDetalle = {
+      id: familiarEditandoId || `fam-${Date.now()}`,
+      parentesco: famParentesco,
+      nombres: famNombres.trim(),
+      apellidos: famApellidos.trim(),
+      pais: famPais,
+      estado: famEstado,
+      edad: famEdad.trim(),
+      destino_eeuu: famDestino,
+      solicito_visa_antes: famVisaAntes,
+      cuenta_pasaporte: famPasaporte,
+      estado_en_eeuu_antes: famEstadoEeuuAntes,
+      acompanamiento_especial: famAcompanamiento,
+      estado_contratacion: familiarEditandoId
+        ? familiares.find((f) => f.id === familiarEditandoId)?.estado_contratacion || 'Pendiente'
+        : 'Interesado',
+      servicio: famServicio,
+      paquete: famPaquete,
+      precio_usd: obtenerPrecioTarifa(famServicio, famPaquete),
+    };
+
+    const nuevaLista = familiarEditandoId
+      ? familiares.map((f) => (f.id === familiarEditandoId ? nuevoObjeto : f))
+      : [...familiares, nuevoObjeto];
+
+    await persistirListaFamiliares(nuevaLista);
+    setMostrandoFormFamiliar(false);
+    setFamiliarEditandoId(null);
+  };
+
+  const cambiarEstatusFamiliar = async (
+    idFam: string,
+    nuevoEstado: FamiliarDetalle['estado_contratacion']
+  ) => {
+    const nuevaLista = familiares.map((f) =>
+      f.id === idFam ? { ...f, estado_contratacion: nuevoEstado } : f
+    );
+    await persistirListaFamiliares(nuevaLista);
+  };
+
+  const guardarActividad = async (e: SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!actDetalles.trim() && !actFechaSeg) {
+      alert('Escribe los acuerdos del contacto o selecciona una fecha de seguimiento.');
       return;
     }
 
     setGuardandoActividad(true);
     try {
-      const { error } = await supabase.from('actividades').insert([
+      const hoy = obtenerHoyLocalISO();
+      const ahoraISO = new Date().toISOString();
+
+      const { error: actError } = await supabase.from('actividades').insert([
         {
           prospecto_id: datosLocales.id,
-          tipo_interaccion: tipoInteraccion,
-          fecha_interaccion: obtenerFechaHoyLocal(),
-          detalles:
-            detallesInteraccion.trim() || 'Seguimiento programado desde ficha del prospecto.',
-          proximo_recontacto: proximoRecontacto || null,
+          tipo_interaccion: actCanal,
+          fecha_interaccion: hoy,
+          detalles: actDetalles.trim() || `Actividad registrada (${actResultado}).`,
+          proximo_recontacto: actFechaSeg || null,
+          hora_recontacto: actFechaSeg ? actHoraSeg || null : null,
+          resultado: actResultado,
+          objecion_principal: actObjecion !== 'Por determinar' ? actObjecion : null,
+          registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
+          canal_siguiente: actCanalSig,
         },
       ]);
+      if (actError) throw actError;
 
-      if (error) throw error;
+      const updateProspecto: Record<string, unknown> = {
+        ultimo_contacto: ahoraISO,
+      };
+      if (actFechaSeg) {
+        updateProspecto.proximo_seguimiento = `${actFechaSeg}T${actHoraSeg || '10:00'}:00`;
+        updateProspecto.proxima_accion = actProximaAccion;
+        updateProspecto.canal_proximo_seguimiento = actCanalSig;
+      }
+      if (actObjecion !== 'Por determinar') {
+        updateProspecto.objecion_principal = actObjecion;
+      }
+      if (normalizarEtapaId(datosLocales.estado) === 'Nuevos' && actResultado !== 'Sin respuesta') {
+        updateProspecto.estado = 'Contactados';
+      }
 
-      setDetallesInteraccion('');
-      setProximoRecontacto('');
+      const { error: updErr } = await supabase
+        .from('prospectos')
+        .update(updateProspecto)
+        .eq('id', datosLocales.id);
+      if (updErr) throw updErr;
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        ultimo_contacto: ahoraISO,
+        proximo_seguimiento: actFechaSeg
+          ? `${actFechaSeg}T${actHoraSeg || '10:00'}:00`
+          : prev.proximo_seguimiento,
+        proxima_accion: actFechaSeg ? actProximaAccion : prev.proxima_accion,
+        canal_proximo_seguimiento: actFechaSeg ? actCanalSig : prev.canal_proximo_seguimiento,
+        objecion_principal:
+          actObjecion !== 'Por determinar' ? actObjecion : prev.objecion_principal,
+      }));
+
+      setActDetalles('');
+      setActFechaSeg('');
       setMostrandoFormActividad(false);
       await cargarBitacora(datosLocales.id);
       onActualizado();
@@ -779,10 +597,105 @@ export default function DetalleProspecto({
     }
   };
 
-  const toggleBeneficiario = (nombre: string) => {
-    setBeneficiariosSeleccionados((prev) =>
-      prev.includes(nombre) ? prev.filter((item) => item !== nombre) : [...prev, nombre]
-    );
+  const guardarCotizacion = async () => {
+    setMensajeCotizacion(null);
+    setGuardandoCotizacion(true);
+    try {
+      const nuevaCot: CotizacionGuardada = {
+        id: `cot-${Date.now()}`,
+        referencia: referenciaPDF,
+        fecha: new Date().toISOString(),
+        tipo: tipoCotizacion,
+        servicio: servicioResumenPDF,
+        solicitantes: personasParaPDF,
+        total_usd: valorPropuestaUSD,
+        pago_inicial_usd: pagoInicialRequeridoUSD,
+        monto_gestion_usd: montoGestionRequeridoUSD,
+        estado:
+          estadoContratacion === 'Contratado' || estadoContratacion === 'Pago inicial confirmado'
+            ? 'Aceptada'
+            : estadoContratacion === 'Cotización enviada'
+            ? 'Enviada'
+            : 'Borrador',
+        asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
+      };
+
+      const nuevaListaCot = [nuevaCot, ...historialCotizaciones];
+      const confirmaVenta =
+        estadoContratacion === 'Contratado' ||
+        estadoContratacion === 'Pago inicial confirmado' ||
+        pagosConfirmadosNum > 0;
+
+      const etapaSiguiente = confirmaVenta
+        ? 'Primer_Pago'
+        : estadoContratacion === 'Cotización enviada' &&
+          normalizarEtapaId(datosLocales.estado) !== 'Primer_Pago'
+        ? 'Pendiente_Contratacion'
+        : datosLocales.estado;
+
+      const { error } = await supabase
+        .from('prospectos')
+        .update({
+          cotizaciones: nuevaListaCot,
+          valor_potencial: valorPropuestaUSD,
+          pagos_confirmados: pagosConfirmadosNum,
+          estado_contratacion: estadoContratacion,
+          estado: etapaSiguiente,
+          estatus_pago:
+            pagosConfirmadosNum >= valorPropuestaUSD && valorPropuestaUSD > 0
+              ? 'Liquidado'
+              : confirmaVenta
+              ? 'Abono_Inicial'
+              : 'Pendiente',
+        })
+        .eq('id', datosLocales.id);
+      if (error) throw error;
+
+      // Registrar en bitácora si se guardó como enviada o contratada
+      await supabase.from('actividades').insert([
+        {
+          prospecto_id: datosLocales.id,
+          tipo_interaccion: 'WhatsApp',
+          fecha_interaccion: obtenerHoyLocalISO(),
+          detalles: `Cotización ${referenciaPDF} guardada por ${formatearMonedaUSD(
+            valorPropuestaUSD
+          )} (${estadoContratacion}).`,
+          resultado: confirmaVenta ? 'Pago inicial confirmado' : 'Cotización enviada',
+          registrado_por: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
+        },
+      ]);
+
+      setDatosLocales((prev) => ({
+        ...prev,
+        cotizaciones: nuevaListaCot,
+        valor_potencial: valorPropuestaUSD,
+        pagos_confirmados: pagosConfirmadosNum,
+        estado_contratacion: estadoContratacion,
+        estado: etapaSiguiente,
+        estatus_pago:
+          pagosConfirmadosNum >= valorPropuestaUSD && valorPropuestaUSD > 0
+            ? 'Liquidado'
+            : confirmaVenta
+            ? 'Abono_Inicial'
+            : 'Pendiente',
+      }));
+
+      await cargarBitacora(datosLocales.id);
+      onActualizado();
+      setMensajeCotizacion({
+        tipo: 'exito',
+        texto: confirmaVenta
+          ? 'Cotización y pago inicial guardados. El prospecto pasó a Ventas concretadas (Cliente).'
+          : 'Cotización guardada correctamente en el historial del expediente.',
+      });
+    } catch (error: unknown) {
+      setMensajeCotizacion({
+        tipo: 'error',
+        texto: `No se pudo guardar la cotización: ${obtenerMensajeError(error)}`,
+      });
+    } finally {
+      setGuardandoCotizacion(false);
+    }
   };
 
   const handleDescargarPDF = async () => {
@@ -791,7 +704,7 @@ export default function DetalleProspecto({
       await descargarCotizacionPDF(datosPDF);
     } catch (error) {
       console.error('Error al generar PDF:', error);
-      alert('No se pudo generar el PDF. Intenta nuevamente.');
+      alert('No se pudo generar el PDF.');
     } finally {
       setProcesandoPDF(null);
     }
@@ -809,60 +722,114 @@ export default function DetalleProspecto({
     }
   };
 
-  const handleCambioConfirmacion = (nuevoEstatus: string) => {
-    setEstatusConfirmacion(nuevoEstatus);
-    setMensajeAvance(null);
-    if (
-      nuevoEstatus === 'Confirmado_SI' &&
-      (estado === 'Nuevos' || estado === 'En Pausa / Agenda')
-    ) {
-      setEstado('Asesoria');
-    } else if (nuevoEstatus === 'No_Interesado') {
-      setEstado('No_Interesado');
-    }
-  };
+  // Filtrado de actividades
+  const actividadesFiltradas = actividades
+    .filter((act) => {
+      if (filtroTipoAct !== 'Todas' && act.tipo_interaccion !== filtroTipoAct) return false;
+      if (filtroResAct !== 'Todos' && (act.resultado || '') !== filtroResAct) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const fa = a.created_at || a.fecha_interaccion || '';
+      const fb = b.created_at || b.fecha_interaccion || '';
+      return ordenAct === 'recientes' ? fb.localeCompare(fa) : fa.localeCompare(fb);
+    });
 
   return (
     <div className="p-3 sm:p-6 bg-[#f8fafc] min-h-full max-w-[1500px] mx-auto w-full">
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-5">
-        {/* Navegación superior */}
+        {/* ======================================================
+            ENCABEZADO COMPARTIDO DEL EXPEDIENTE
+            ====================================================== */}
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={onVolver}
-              className="inline-flex items-center gap-2 bg-[#00006a]/[0.06] hover:bg-[#00006a]/15 text-[#00006a] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
-            >
-              <span>← Volver a la lista</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onVolver}
+            className="inline-flex items-center gap-2 bg-[#00006a]/[0.06] hover:bg-[#00006a]/15 text-[#00006a] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+          >
+            ← Volver a la lista
+          </button>
 
-          {/* Nombre del titular + insignia automática Prospecto / Cliente */}
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
-              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
-              </svg>
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight break-words">
-                  {datosLocales.nombre_cliente}
-                </h2>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wide ${
-                    esCliente
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : 'bg-[#00006a]/10 text-[#00006a] border border-[#00006a]/20'
-                  }`}
-                >
-                  {esCliente ? 'Cliente' : 'Prospecto'}
-                </span>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
+                </svg>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {datosLocales.tipo_tramite || 'Asesoría Migratoria'} •{' '}
-                {datosLocales.telefono || 'Sin WhatsApp registrado'}
-              </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight break-words">
+                    {datosLocales.nombre_cliente}
+                  </h2>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wide ${
+                      esCliente
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-[#00006a]/10 text-[#00006a] border border-[#00006a]/20'
+                    }`}
+                  >
+                    {esCliente ? 'Cliente' : 'Prospecto'}
+                  </span>
+
+                  {!datosLocales.expediente_completo ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                      Expediente incompleto
+                    </span>
+                  ) : (
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${prioEstilo.clase}`}>
+                      Prioridad {prioEstilo.etiqueta.toLowerCase()}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  {!datosLocales.expediente_completo
+                    ? `Prospecto nuevo · ${paisPrincipal}`
+                    : `${datosLocales.tipo_tramite || 'Visa de Turista'} · ${paisPrincipal}`}
+                </p>
+              </div>
+            </div>
+
+            {/* Acciones rápidas superiores */}
+            <div className="flex flex-wrap items-center gap-2">
+              {linkWADirecto && (
+                <a
+                  href={linkWADirecto}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                >
+                  WhatsApp
+                </a>
+              )}
+
+              {linkLlamada && (
+                <a
+                  href={linkLlamada}
+                  className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                >
+                  Llamar
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setModalExpedienteAbierto(true)}
+                className="inline-flex items-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                {datosLocales.expediente_completo ? 'Editar expediente' : 'Completar expediente'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPestana('historial');
+                  setMostrandoFormActividad(true);
+                }}
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+              >
+                + Registrar actividad
+              </button>
             </div>
           </div>
 
@@ -900,373 +867,282 @@ export default function DetalleProspecto({
             ====================================================== */}
         {pestana === 'general' && (
           <div className="space-y-5">
-            <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-[#00006a]">
-                  Resumen del {esCliente ? 'cliente' : 'prospecto'}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Información general y situación comercial del expediente.
-                </p>
+            {/* Banner amarillo de Expediente incompleto */}
+            {!datosLocales.expediente_completo && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="w-7 h-7 rounded-lg bg-amber-200/70 text-amber-800 flex items-center justify-center font-black text-sm shrink-0">
+                    !
+                  </span>
+                  <div>
+                    <p className="text-sm font-black text-amber-900">Expediente incompleto</p>
+                    <p className="text-xs sm:text-sm text-amber-800/90">
+                      Complete la información durante la primera llamada con el prospecto.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalExpedienteAbierto(true)}
+                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Completar ahora
+                </button>
               </div>
-              <span className="bg-white border border-[#00006a]/25 text-[#00006a] px-3.5 py-1.5 rounded-full text-xs font-bold shadow-2xs">
-                {ETIQUETAS_ETAPA[datosLocales.estado || 'Nuevos'] || datosLocales.estado || 'Nuevo'}
-              </span>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                onClick={() => setEditandoInfo((prev) => !prev)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                <span>{editandoInfo ? 'Cancelar edición' : 'Editar información general'}</span>
-              </button>
-            </div>
-
-            {editandoInfo && (
-              <form
-                onSubmit={guardarInfoGeneral}
-                className="bg-slate-50 border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">WhatsApp</label>
-                  <input
-                    type="text"
-                    value={telefonoEdit}
-                    onChange={(e) => setTelefonoEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Servicio de interés
-                  </label>
-                  <input
-                    type="text"
-                    value={tramiteEdit}
-                    onChange={(e) => setTramiteEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    País / Nacionalidad
-                  </label>
-                  <input
-                    type="text"
-                    value={nacionalidadEdit}
-                    onChange={(e) => setNacionalidadEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Estado en EE. UU.
-                  </label>
-                  <input
-                    type="text"
-                    value={estadoUsaEdit}
-                    onChange={(e) => setEstadoUsaEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Cómo conoció ACF
-                  </label>
-                  <input
-                    type="text"
-                    value={medioEdit}
-                    onChange={(e) => setMedioEdit(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    disabled={guardandoInfo}
-                    className="w-full bg-[#fa0101] hover:bg-red-700 text-white py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold shadow-xs cursor-pointer disabled:opacity-60"
-                  >
-                    {guardandoInfo ? 'Guardando...' : 'Guardar datos'}
-                  </button>
-                </div>
-              </form>
             )}
 
+            {/* Barra de 4 KPIs */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">Etapa comercial</p>
+                <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5">
+                  {!datosLocales.expediente_completo && normalizarEtapaId(datosLocales.estado) === 'Nuevos'
+                    ? 'Nuevo sin contactar'
+                    : etapaActualConfig.corto}
+                </p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
+                <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5">
+                  {familiaresActivos.length > 0
+                    ? `${familiaresActivos.length} ${
+                        familiaresActivos.length === 1 ? 'solicitante' : 'solicitantes'
+                      }`
+                    : 'Por confirmar'}
+                </p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Valor potencial</p>
+                <p className="text-sm sm:text-base font-black text-[#00006a] mt-0.5">
+                  {valorPotencial > 0 ? formatearMonedaUSD(valorPotencial) : 'Por determinar'}
+                </p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Estado de pago</p>
+                <p
+                  className={`text-sm sm:text-base font-black mt-0.5 ${
+                    esCliente ? 'text-emerald-700' : 'text-slate-900'
+                  }`}
+                >
+                  {datosLocales.estado_contratacion ||
+                    (esCliente ? 'Pago inicial confirmado' : 'Pendiente de contratación')}
+                </p>
+              </div>
+            </div>
+
+            {/* Tarjetas Información de contacto + Información comercial */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
-                <h4 className="text-base font-black text-[#00006a] border-b border-slate-100 pb-2.5">
-                  Información de contacto
-                </h4>
-                <div className="space-y-3 text-sm">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">WhatsApp</p>
-                    {linkWhatsAppDirecto ? (
-                      <a
-                        href={linkWhatsAppDirecto}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-bold text-emerald-700 hover:underline"
-                      >
-                        {datosLocales.telefono}
-                      </a>
-                    ) : (
-                      <p className="font-bold text-slate-800">Sin registrar</p>
-                    )}
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+                  <h4 className="text-sm sm:text-base font-black text-[#00006a]">
+                    Información de contacto
+                  </h4>
+                </div>
+                <div className="p-4 divide-y divide-slate-100 text-xs sm:text-sm">
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Titular</span>
+                    <span className="font-bold text-slate-900 text-right">
+                      {datosLocales.nombre_cliente}
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">País / Nacionalidad</p>
-                    <p className="font-bold text-slate-800">
-                      {datosLocales.nacionalidad || 'Sin especificar'}
-                    </p>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Teléfono / WhatsApp</span>
+                    <span className="font-bold text-emerald-700 text-right">
+                      {datosLocales.telefono || 'Sin registrar'}
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Estado en EE. UU.</p>
-                    <p className="font-bold text-slate-800">
-                      {datosLocales.titular_estado_eeuu || 'Sin especificar'}
-                    </p>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">País de los solicitantes</span>
+                    <span className="font-bold text-slate-800 text-right">{paisPrincipal}</span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Asesor responsable</p>
-                    <p className="font-bold text-slate-800">
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Estado en EE. UU.</span>
+                    <span className="font-bold text-slate-800 text-right">
+                      {datosLocales.titular_estado_eeuu || 'Por confirmar'}
+                    </span>
+                  </div>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Asesor responsable</span>
+                    <span className="font-bold text-[#00006a] text-right">
                       {datosLocales.vendedor_nombre || nombreAsesor || 'Equipo ACF'}
-                    </p>
+                    </span>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
-                <h4 className="text-base font-black text-[#00006a] border-b border-slate-100 pb-2.5">
-                  Información comercial
-                </h4>
-                <div className="space-y-3 text-sm">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Servicio de interés</p>
-                    <p className="font-bold text-slate-800">
-                      {datosLocales.tipo_tramite || 'General'}
-                    </p>
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+                  <h4 className="text-sm sm:text-base font-black text-[#00006a]">
+                    Información comercial
+                  </h4>
+                </div>
+                <div className="p-4 divide-y divide-slate-100 text-xs sm:text-sm">
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Servicio</span>
+                    <span className="font-bold text-slate-900 text-right">
+                      {datosLocales.tipo_tramite || 'Por confirmar'}
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Cómo conoció ACF</p>
-                    <p className="font-bold text-slate-800">
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Origen</span>
+                    <span className="font-bold text-slate-800 text-right">
                       {datosLocales.medio_contacto || 'Registro directo'}
-                    </p>
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Estado de documentación</p>
-                    <p className="font-bold text-slate-800">
-                      {datosLocales.estatus_documentos || 'Pendientes'}
-                    </p>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Último contacto</span>
+                    <span className="font-bold text-slate-800 text-right">
+                      {fechaUltimoContacto
+                        ? formatearFechaCorta(fechaUltimoContacto)
+                        : 'Sin contacto registrado'}
+                    </span>
                   </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">Estado de pagos</p>
-                    <p className="font-bold text-slate-800">
-                      {datosLocales.estatus_pago === 'Liquidado'
-                        ? 'Trámite Liquidado'
-                        : datosLocales.estatus_pago === 'Abono_Inicial'
-                        ? 'Abono Inicial Realizado'
-                        : 'Pendiente de Pago'}
-                    </p>
+                  <div className="py-2.5 flex justify-between gap-3">
+                    <span className="font-bold text-slate-500">Objeción principal</span>
+                    <span className="font-bold text-slate-800 text-right">
+                      {datosLocales.objecion_principal || 'Por determinar'}
+                    </span>
                   </div>
+                  {datosLocales.notas_iniciales && (
+                    <div className="py-2.5">
+                      <p className="font-bold text-slate-500 mb-1">Notas iniciales</p>
+                      <p className="text-slate-700 text-xs">{datosLocales.notas_iniciales}</p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
 
+            {/* Bloque Avance comercial */}
             <form
               onSubmit={guardarAvanceComercial}
-              className="bg-[#00006a]/[0.025] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-4"
+              className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs"
             >
-              <div>
-                <h4 className="text-base font-black text-[#00006a]">
-                  Avance comercial y validaciones del trámite
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Actualiza etapa, documentación, pagos y cierre del expediente con las reglas de ACF.
-                </p>
+              <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3">
+                <h4 className="text-sm sm:text-base font-black text-[#00006a]">Avance comercial</h4>
               </div>
+              <div className="p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Etapa comercial
+                    </label>
+                    <select
+                      value={etapa}
+                      onChange={(e) => {
+                        setEtapa(e.target.value);
+                        setMensajeAvance(null);
+                      }}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                    >
+                      {ETAPAS_COMERCIALES.map((col) => (
+                        <option key={col.id} value={col.id}>
+                          {col.titulo}
+                        </option>
+                      ))}
+                      <option value="No_Interesado">No interesado</option>
+                    </select>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Etapa comercial
-                  </label>
-                  <select
-                    value={estado}
-                    onChange={(e) => {
-                      setEstado(e.target.value);
-                      setMensajeAvance(null);
-                    }}
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
-                  >
-                    <option value="En Pausa / Agenda">En Pausa / Agenda</option>
-                    <option value="Nuevos">1. Contactos / Informes</option>
-                    <option value="Asesoria">2. Asesoría / Documentos</option>
-                    <option value="Primer_Pago">3. Clientes (Primer Pago)</option>
-                    <option value="Seguimiento">4. Seguimiento General</option>
-                    <option value="Cita_Cierre">5. Cita de Cierre</option>
-                    <option value="Finalizado">6. Finalizado (Archivar)</option>
-                    <option value="No_Interesado">No Interesado</option>
-                  </select>
-                </div>
-
-                {(estado === 'Nuevos' || estado === 'En Pausa / Agenda') && (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       Resultado del acercamiento
                     </label>
                     <select
-                      value={estatusConfirmacion}
-                      onChange={(e) => handleCambioConfirmacion(e.target.value)}
+                      value={resultadoAcercamiento}
+                      onChange={(e) => setResultadoAcercamiento(e.target.value)}
                       className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     >
-                      <option value="Analizando">Lo pensará / En seguimiento</option>
-                      <option value="Confirmado_SI">Confirmó SÍ (Pasar a Asesoría)</option>
-                      <option value="No_Interesado">No interesado</option>
+                      <option value="Sin contactar">Sin contactar</option>
+                      <option value="Contactado">Contactado</option>
+                      <option value="Asesoría realizada">Asesoría realizada</option>
+                      <option value="Cotización enviada">Cotización enviada</option>
+                      <option value="Pago inicial confirmado">Pago inicial confirmado</option>
+                      <option value="No interesado">No interesado</option>
                     </select>
                   </div>
-                )}
 
-                {!esNoInteresado && (
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Documentación
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Prioridad</label>
                     <select
-                      value={estatusDocs}
-                      onChange={(e) => {
-                        setEstatusDocs(e.target.value);
-                        setMensajeAvance(null);
-                      }}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                    >
-                      <option value="Pendientes">Pendientes</option>
-                      <option value="Fotos_Recibidas">Recibidos por WhatsApp (Fotos)</option>
-                      <option value="Escaneados">Escaneados (PDF)</option>
-                      <option value="Fisicos">Entregados en Oficina</option>
-                    </select>
-                  </div>
-                )}
-
-                {ETAPAS_CON_PAGO.includes(estado) && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Estado de pagos
-                    </label>
-                    <select
-                      value={estatusPago}
-                      onChange={(e) => {
-                        setEstatusPago(e.target.value);
-                        setMensajeAvance(null);
-                      }}
-                      className={`w-full border bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold ${
-                        requierePagoYEstaPendiente || requiereLiquidacion
-                          ? 'border-[#fa0101] text-[#fa0101]'
-                          : 'border-slate-300 text-emerald-700'
-                      }`}
-                    >
-                      <option value="Pendiente">Pendiente de Pago</option>
-                      <option value="Abono_Inicial">Abono Inicial Realizado</option>
-                      <option value="Liquidado">Trámite Liquidado</option>
-                    </select>
-                  </div>
-                )}
-
-                {estado === 'Cita_Cierre' && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Estado de cita
-                    </label>
-                    <select
-                      value={estatusCita}
-                      onChange={(e) => setEstatusCita(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                    >
-                      <option value="Sin_Agendar">Pendiente de Agendar</option>
-                      <option value="Agendada">Cita Agendada</option>
-                      <option value="Asistio">Asistió a Cita</option>
-                    </select>
-                  </div>
-                )}
-
-                {esFinalizado && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Resultado final del trámite
-                    </label>
-                    <select
-                      value={resultadoTramite}
-                      onChange={(e) => {
-                        setResultadoTramite(e.target.value);
-                        setMensajeAvance(null);
-                      }}
+                      value={prioridad}
+                      onChange={(e) => setPrioridad(e.target.value)}
                       className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
                     >
-                      <option value="En_Proceso">Selecciona resultado...</option>
-                      <option value="Aprobado">Aprobado (Requiere Liquidación)</option>
-                      <option value="Denegado">Denegado / Cancelado</option>
+                      <option value="Por determinar">Por determinar</option>
+                      <option value="Alta">Alta</option>
+                      <option value="Media">Media</option>
+                      <option value="Baja">Baja</option>
                     </select>
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Objeción principal
+                    </label>
+                    <select
+                      value={objecion}
+                      onChange={(e) => setObjecion(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      {OBJECIONES_PRINCIPALES.map((obj) => (
+                        <option key={obj} value={obj}>
+                          {obj}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {mensajeAvance && (
+                  <div
+                    className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                      mensajeAvance.tipo === 'exito'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-red-50 border-red-200 text-[#fa0101]'
+                    }`}
+                  >
+                    {mensajeAvance.texto}
+                  </div>
                 )}
-              </div>
 
-              {(requierePagoYEstaPendiente || requiereLiquidacion || faltaResultadoFinal) && (
-                <div className="bg-red-50 border border-red-200 text-[#fa0101] rounded-xl px-3.5 py-2.5 text-xs font-bold">
-                  {faltaResultadoFinal
-                    ? 'Selecciona si el trámite fue Aprobado o Denegado antes de finalizar.'
-                    : requiereLiquidacion
-                    ? 'Candado de Liquidación: para cerrar un trámite Aprobado el pago debe estar en "Trámite Liquidado".'
-                    : 'Debes registrar al menos "Abono Inicial Realizado" para guardar en esta etapa.'}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={guardandoAvance}
+                    className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {guardandoAvance ? 'Guardando...' : 'Guardar avance comercial'}
+                  </button>
                 </div>
-              )}
-
-              {mensajeAvance && (
-                <div
-                  className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
-                    mensajeAvance.tipo === 'exito'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : 'bg-red-50 border-red-200 text-[#fa0101]'
-                  }`}
-                >
-                  {mensajeAvance.texto}
-                </div>
-              )}
-
-              {esFinalizado && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Observaciones finales para el Historial (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={notaCierre}
-                    onChange={(e) => setNotaCierre(e.target.value)}
-                    placeholder="Ej. Visa aprobada por 10 años y pago liquidado..."
-                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={guardandoEtapa}
-                  className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  {guardandoEtapa
-                    ? 'Guardando...'
-                    : esFinalizado
-                    ? 'Finalizar y Archivar'
-                    : 'Guardar avance comercial'}
-                </button>
               </div>
             </form>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-base font-black text-[#00006a]">
-                  Próximo seguimiento comercial
-                </h4>
+            {/* Bloque Próximo seguimiento comercial */}
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+              <div className="bg-blue-50/70 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <h4 className="text-sm sm:text-base font-black text-[#00006a]">
+                    Próximo seguimiento comercial
+                  </h4>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      urgenciaActual === 'vencido'
+                        ? 'bg-[#fa0101] text-white'
+                        : urgenciaActual === 'hoy'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#00006a] text-white'
+                    }`}
+                  >
+                    {urgenciaActual === 'vencido'
+                      ? 'Vencido'
+                      : urgenciaActual === 'hoy'
+                      ? 'Para hoy'
+                      : fechaProximoSeg
+                      ? 'Programado'
+                      : 'Pendiente'}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -1278,33 +1154,32 @@ export default function DetalleProspecto({
                   + Programar seguimiento
                 </button>
               </div>
-
-              {proximoSeguimiento ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Próxima acción</p>
-                    <p className="text-sm font-bold text-slate-800 mt-1">
-                      {proximoSeguimiento.detalles}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Fecha programada</p>
-                    <p className="text-sm font-bold text-[#00006a] mt-1">
-                      {proximoSeguimiento.proximo_recontacto}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Canal</p>
-                    <p className="text-sm font-bold text-slate-800 mt-1">
-                      {proximoSeguimiento.tipo_interaccion}
-                    </p>
-                  </div>
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500">Próxima acción</p>
+                  <p className="text-sm font-bold text-slate-900 mt-1">
+                    {datosLocales.proxima_accion || 'Primer contacto'}
+                  </p>
                 </div>
-              ) : (
-                <p className="text-xs sm:text-sm text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4">
-                  No hay un seguimiento futuro agendado para este expediente todavía.
-                </p>
-              )}
+                <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500">Fecha y hora</p>
+                  <p
+                    className={`text-sm font-bold mt-1 ${
+                      urgenciaActual === 'vencido' ? 'text-[#fa0101]' : 'text-[#00006a]'
+                    }`}
+                  >
+                    {fechaProximoSeg
+                      ? formatearFechaHora(fechaProximoSeg, horaProximoSeg)
+                      : 'Por programar'}
+                  </p>
+                </div>
+                <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500">Canal</p>
+                  <p className="text-sm font-bold text-slate-900 mt-1">
+                    {datosLocales.canal_proximo_seguimiento || 'Llamada'}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1318,276 +1193,482 @@ export default function DetalleProspecto({
               <div>
                 <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Administra a los beneficiarios incluidos en este trámite y en la cotización.
+                  Administra a las personas que recibirán el servicio y su situación individual.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setAgregandoFamiliar((prev) => !prev)}
+                onClick={() =>
+                  mostrandoFormFamiliar ? setMostrandoFormFamiliar(false) : abrirNuevoFamiliar()
+                }
                 className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
               >
-                {agregandoFamiliar ? 'Cerrar formulario' : '+ Agregar familiar'}
+                {mostrandoFormFamiliar ? 'Cerrar formulario' : '+ Agregar familiar'}
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-2xl p-4">
-                <p className="text-xs font-bold text-[#00006a]">Beneficiarios activos</p>
-                <p className="text-2xl font-black text-[#00006a] mt-1">
-                  {familiaresActivos.length}{' '}
-                  {familiaresParseados.length > familiaresActivos.length && (
-                    <span className="text-xs font-semibold text-slate-500">
-                      de {familiaresParseados.length} registrados
-                    </span>
-                  )}
-                </p>
+            {/* Barra resumen */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">Solicitantes activos</p>
+                <p className="text-xl font-black text-[#00006a] mt-0.5">{familiaresActivos.length}</p>
               </div>
-              <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4">
-                <p className="text-xs font-bold text-[#fa0101]">País y destino registrados</p>
-                <p className="text-base sm:text-lg font-black text-slate-800 mt-1">
-                  {datosLocales.familiar_pais || datosLocales.nacionalidad || 'México'} →{' '}
-                  {datosLocales.titular_estado_eeuu || 'EE. UU.'}
+              <div className="sm:border-l sm:border-slate-200 sm:pl-4">
+                <p className="text-xs font-semibold text-slate-500">País de residencia</p>
+                <p className="text-base font-black text-slate-900 mt-0.5">{paisPrincipal}</p>
+              </div>
+              <div className="sm:border-l sm:border-slate-200 sm:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Destino en EE. UU.</p>
+                <p className="text-base font-black text-slate-900 mt-0.5">
+                  {datosLocales.titular_estado_eeuu || 'Por confirmar'}
                 </p>
               </div>
             </div>
 
-            {agregandoFamiliar && (
+            {/* Formulario agregar / editar familiar */}
+            {mostrandoFormFamiliar && (
               <form
-                onSubmit={guardarNuevoFamiliar}
+                onSubmit={guardarFamiliar}
                 className="bg-[#00006a]/[0.025] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-4"
               >
-                <div>
-                  <h4 className="text-xs sm:text-sm font-black text-[#00006a] uppercase tracking-wide">
-                    Datos del Nuevo Familiar Beneficiario
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    El familiar se añadirá al expediente y quedará disponible en Ventas y Cotización.
-                  </p>
-                </div>
+                <h4 className="text-sm font-black text-[#00006a] uppercase tracking-wide">
+                  {familiarEditandoId ? 'Editar solicitante' : 'Agregar nuevo solicitante'}
+                </h4>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Parentesco *
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Parentesco</label>
                     <select
-                      value={nuevoParentesco}
-                      onChange={(e) => setNuevoParentesco(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                      value={famParentesco}
+                      onChange={(e) => setFamParentesco(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     >
                       <option value="Mamá">Mamá</option>
                       <option value="Papá">Papá</option>
                       <option value="Esposo/a">Esposo/a</option>
                       <option value="Hijo/a">Hijo/a</option>
                       <option value="Hermano/a">Hermano/a</option>
+                      <option value="Titular">Titular</option>
                       <option value="Otro">Otro</option>
                     </select>
                   </div>
-
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre(s) Familiar *
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Nombre(s) *</label>
                     <input
-                      type="text"
                       required
-                      value={nuevoNombreFamiliar}
-                      onChange={(e) => setNuevoNombreFamiliar(e.target.value)}
-                      placeholder="Ej. Isabel"
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
+                      type="text"
+                      value={famNombres}
+                      onChange={(e) => setFamNombres(e.target.value)}
+                      placeholder="Ej. Elena"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Apellidos Familiar *
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Apellidos *</label>
                     <input
-                      type="text"
                       required
-                      value={nuevoApellidosFamiliar}
-                      onChange={(e) => setNuevoApellidosFamiliar(e.target.value)}
-                      placeholder="Ej. Ruiz"
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#00006a]"
+                      type="text"
+                      value={famApellidos}
+                      onChange={(e) => setFamApellidos(e.target.value)}
+                      placeholder="Ej. Cruz Hernández"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Edad</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={110}
+                      value={famEdad}
+                      onChange={(e) => setFamEdad(e.target.value)}
+                      placeholder="Ej. 65"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Tipo de Trámite *
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">País</label>
                     <select
-                      value={nuevoTramiteFamiliar}
-                      onChange={(e) => setNuevoTramiteFamiliar(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
-                    >
-                      <option value="Visa de Turista">Visa de Turista (B1/B2)</option>
-                      <option value="Pasaporte">Pasaporte</option>
-                      <option value="Ambas">Ambas (Visa y Pasaporte)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      País de Residencia *
-                    </label>
-                    <select
-                      value={nuevoPaisFamiliar}
-                      onChange={(e) =>
-                        handleCambioPaisNuevoFamiliar(e.target.value as 'México' | 'Guatemala')
-                      }
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                      value={famPais}
+                      onChange={(e) => {
+                        const nuevo = e.target.value as 'México' | 'Guatemala';
+                        setFamPais(nuevo);
+                        setFamEstado(
+                          nuevo === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]
+                        );
+                      }}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     >
                       <option value="México">México</option>
                       <option value="Guatemala">Guatemala</option>
                     </select>
                   </div>
-
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {nuevoPaisFamiliar === 'México' ? 'Estado *' : 'Departamento *'}
+                      {famPais === 'Guatemala' ? 'Departamento' : 'Estado'}
                     </label>
                     <select
-                      value={nuevoEstadoFamiliar}
-                      onChange={(e) => setNuevoEstadoFamiliar(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:border-[#00006a]"
+                      value={famEstado}
+                      onChange={(e) => setFamEstado(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
                     >
-                      {(nuevoPaisFamiliar === 'México'
-                        ? ESTADOS_MEXICO
-                        : DEPARTAMENTOS_GUATEMALA
-                      ).map((ubicacion) => (
-                        <option key={ubicacion} value={ubicacion}>
-                          {ubicacion}
+                      {(famPais === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA : ESTADOS_MEXICO).map(
+                        (u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Destino en EE. UU.
+                    </label>
+                    <select
+                      value={famDestino}
+                      onChange={(e) => setFamDestino(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="">Seleccionar</option>
+                      {ESTADOS_EEUU.map((est) => (
+                        <option key={est} value={est}>
+                          {est}
                         </option>
                       ))}
                     </select>
                   </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Servicio / Paquete
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={famServicio}
+                        onChange={(e) => setFamServicio(e.target.value)}
+                        className="border border-slate-300 bg-white rounded-xl px-2 py-2 text-xs"
+                      >
+                        <option value="Visa de Turista">Visa</option>
+                        <option value="Pasaporte">Pasaporte</option>
+                        <option value="Ambas">Ambas</option>
+                      </select>
+                      <select
+                        value={famPaquete}
+                        onChange={(e) => setFamPaquete(e.target.value)}
+                        className="border border-slate-300 bg-white rounded-xl px-2 py-2 text-xs"
+                      >
+                        <option value="Completo">Completo</option>
+                        <option value="Básico">Básico</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ¿Ha solicitado visa antes?
+                    </label>
+                    <select
+                      value={famVisaAntes}
+                      onChange={(e) => setFamVisaAntes(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Por confirmar">Por confirmar</option>
+                      <option value="Sí">Sí</option>
+                      <option value="No">No</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ¿Cuenta con pasaporte?
+                    </label>
+                    <select
+                      value={famPasaporte}
+                      onChange={(e) => setFamPasaporte(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Por confirmar">Por confirmar</option>
+                      <option value="Sí">Sí</option>
+                      <option value="No">No</option>
+                      <option value="Vencido">Vencido</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ¿Ha estado en EE. UU.?
+                    </label>
+                    <select
+                      value={famEstadoEeuuAntes}
+                      onChange={(e) => setFamEstadoEeuuAntes(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Por confirmar">Por confirmar</option>
+                      <option value="Sí">Sí</option>
+                      <option value="No">No</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Acompañamiento especial
+                    </label>
+                    <select
+                      value={famAcompanamiento}
+                      onChange={(e) => setFamAcompanamiento(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Por confirmar">Por confirmar</option>
+                      <option value="No requerido">No requerido</option>
+                      <option value="Apoyo para lectura">Apoyo para lectura</option>
+                      <option value="Movilidad / Silla de ruedas">Movilidad / Silla de ruedas</option>
+                      <option value="Apoyo auditivo / Traductor">Apoyo auditivo / Traductor</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setAgregandoFamiliar(false)}
-                    className="w-full sm:w-auto px-4 py-2 text-slate-600 font-bold rounded-xl hover:bg-slate-200/70 text-xs sm:text-sm transition-colors cursor-pointer"
+                    onClick={() => {
+                      setMostrandoFormFamiliar(false);
+                      setFamiliarEditandoId(null);
+                    }}
+                    className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={guardandoFamiliar}
-                    className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    className="bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
                   >
-                    {guardandoFamiliar ? 'Guardando...' : 'Guardar familiar'}
+                    {guardandoFamiliar ? 'Guardando...' : 'Guardar solicitante'}
                   </button>
                 </div>
               </form>
             )}
 
-            <div className="space-y-3">
-              {familiaresParseados.map((persona, idx) => (
-                <div
-                  key={`${persona.raw}-${idx}`}
-                  className={`border rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs transition-opacity ${
-                    persona.activo
-                      ? 'bg-white border-slate-200'
-                      : 'bg-slate-50 border-slate-200/80 opacity-75'
-                  }`}
+            {/* Tarjetas detalladas de familiares */}
+            {familiares.length === 0 ? (
+              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 text-center space-y-3">
+                <p className="text-sm text-slate-500">
+                  Todavía no hay familiares registrados en este expediente.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setModalExpedienteAbierto(true)}
+                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div
-                        className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
-                          persona.activo
-                            ? 'bg-[#00006a]/10 text-[#00006a]'
-                            : 'bg-slate-200 text-slate-500'
-                        }`}
-                      >
-                        {persona.nombre.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p
-                            className={`font-black text-base break-words ${
-                              persona.activo ? 'text-[#00006a]' : 'text-slate-500 line-through'
-                            }`}
-                          >
-                            {persona.nombre}
-                          </p>
-                          {persona.parentesco && (
-                            <span className="bg-[#00006a]/[0.08] text-[#00006a] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                              {persona.parentesco}
-                            </span>
-                          )}
-                          <span className="bg-red-50 text-[#fa0101] border border-red-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                            {persona.tramite === 'Ambas'
-                              ? 'Ambas (Visa y Pasaporte)'
-                              : persona.tramite}
-                          </span>
-                          {!persona.activo && (
-                            <span className="bg-slate-200 text-slate-700 text-[11px] font-black px-2.5 py-0.5 rounded-full">
-                              No continúa
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Beneficiario #{idx + 1}
-                        </p>
-                      </div>
-                    </div>
+                  Completar expediente
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {familiares.map((fam) => {
+                  const nombreCompleto = `${fam.nombres} ${fam.apellidos}`.trim();
+                  const iniciales = `${(fam.nombres[0] || 'F').toUpperCase()}${(
+                    fam.apellidos[0] ||
+                    fam.nombres[1] ||
+                    ''
+                  ).toUpperCase()}`;
+                  const inactivo = fam.estado_contratacion === 'No continúa';
 
-                    {!persona.esFallback && (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                  return (
+                    <div
+                      key={fam.id}
+                      className={`border rounded-2xl overflow-hidden shadow-2xs transition-opacity ${
+                        inactivo
+                          ? 'bg-slate-50 border-slate-200 opacity-75'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                                inactivo
+                                  ? 'bg-slate-200 text-slate-500'
+                                  : 'bg-[#00006a]/10 text-[#00006a]'
+                              }`}
+                            >
+                              {iniciales}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <p
+                                className={`font-black text-base sm:text-lg break-words ${
+                                  inactivo ? 'text-slate-500 line-through' : 'text-slate-900'
+                                }`}
+                              >
+                                {nombreCompleto}
+                              </p>
+                              <span className="bg-[#00006a]/[0.08] text-[#00006a] text-xs font-bold px-2.5 py-0.5 rounded-full">
+                                {fam.parentesco}
+                              </span>
+                              <span className="bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                                {fam.servicio || 'Visa de Turista'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Botones de estado / edición */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!inactivo && (
+                              <button
+                                type="button"
+                                disabled={guardandoFamiliar}
+                                onClick={() =>
+                                  void cambiarEstatusFamiliar(
+                                    fam.id,
+                                    fam.estado_contratacion === 'Interesado'
+                                      ? 'Pendiente'
+                                      : 'Interesado'
+                                  )
+                                }
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                                  fam.estado_contratacion === 'Interesado' ||
+                                  fam.estado_contratacion === 'Contratado'
+                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                }`}
+                              >
+                                {fam.estado_contratacion === 'Contratado'
+                                  ? 'Contratado'
+                                  : fam.estado_contratacion === 'Interesado'
+                                  ? 'Interesado'
+                                  : 'Marcar interesado'}
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => abrirEditarFamiliar(fam)}
+                              className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:border-[#00006a] hover:text-[#00006a] cursor-pointer"
+                            >
+                              Editar
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={guardandoFamiliar}
+                              onClick={() =>
+                                void cambiarEstatusFamiliar(
+                                  fam.id,
+                                  inactivo ? 'Interesado' : 'No continúa'
+                                )
+                              }
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                                inactivo
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                  : 'text-slate-500 hover:text-[#fa0101] hover:bg-red-50'
+                              }`}
+                            >
+                              {inactivo ? 'Reactivar' : 'No continúa'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Fila 1 de datos */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              País de residencia
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">{fam.pais}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              {fam.pais === 'Guatemala' ? 'Departamento' : 'Estado'}
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.estado || 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">Edad</p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.edad ? `${fam.edad} años` : 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Destino en EE. UU.
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.destino_eeuu || datosLocales.titular_estado_eeuu || 'Por confirmar'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Fila 2: perfil migratorio */}
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3 border-t border-slate-100 text-xs sm:text-sm">
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              ¿Ha solicitado visa antes?
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.solicito_visa_antes || 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              ¿Cuenta con pasaporte?
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.cuenta_pasaporte || 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              ¿Ha estado en EE. UU.?
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.estado_en_eeuu_antes || 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Acompañamiento especial
+                            </p>
+                            <p className="font-bold text-slate-900 mt-0.5">
+                              {fam.acompanamiento_especial || 'Por confirmar'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Estado de contratación
+                            </p>
+                            <p className="font-bold text-[#00006a] mt-0.5">
+                              {fam.estado_contratacion}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Pie de la tarjeta del familiar */}
+                      <div className="bg-blue-50/50 border-t border-slate-200/80 px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#00006a]">
+                          Servicio: Paquete {(fam.paquete || 'Completo').toLowerCase()} ·{' '}
+                          {formatearMonedaUSD(
+                            Number(fam.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
+                          )}
+                        </span>
                         <button
                           type="button"
-                          disabled={guardandoFamiliar}
-                          onClick={() => void toggleEstadoFamiliar(idx, persona)}
-                          className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-                            persona.activo
-                              ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                              : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          }`}
+                          onClick={() => abrirEditarFamiliar(fam)}
+                          className="font-bold text-[#00006a] hover:underline cursor-pointer"
                         >
-                          {persona.activo ? 'No continúa' : 'Reactivar'}
+                          Ver / editar información →
                         </button>
-
-                        {familiaresRawLista.length > 1 && (
-                          <button
-                            type="button"
-                            disabled={guardandoFamiliar}
-                            onClick={() => void eliminarFamiliar(idx, persona.etiquetaCorta)}
-                            className="text-slate-400 hover:text-[#fa0101] text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                            title="Quitar familiar"
-                          >
-                            Quitar
-                          </button>
-                        )}
                       </div>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3.5 text-sm">
-                    <div>
-                      <p className="text-[11px] font-semibold text-slate-500">País de residencia</p>
-                      <p className="font-bold text-slate-800">{persona.pais}</p>
                     </div>
-                    <div>
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        {persona.pais === 'Guatemala' ? 'Departamento' : 'Estado o departamento'}
-                      </p>
-                      <p className="font-bold text-slate-800">{persona.estado}</p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold text-slate-500">Destino en EE. UU.</p>
-                      <p className="font-bold text-slate-800">
-                        {datosLocales.titular_estado_eeuu || 'Por definir'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1596,168 +1677,423 @@ export default function DetalleProspecto({
             ====================================================== */}
         {pestana === 'historial' && (
           <div className="space-y-5">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div>
+              <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Consulta las llamadas, mensajes, cotizaciones y acuerdos registrados en el expediente.
+              </p>
+            </div>
+
+            {/* 3 Resumen KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
               <div>
-                <h3 className="text-lg font-black text-slate-900">Historial de contactos</h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Consulta las llamadas, mensajes, asesorías y acuerdos registrados con este expediente.
+                <p className="text-xs font-semibold text-slate-500">Actividades registradas</p>
+                <p className="text-xl font-black text-[#00006a] mt-0.5">{actividades.length}</p>
+              </div>
+              <div className="sm:border-l sm:border-slate-200 sm:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Último contacto</p>
+                <p className="text-base font-black text-slate-900 mt-0.5">
+                  {fechaUltimoContacto ? formatearFechaCorta(fechaUltimoContacto) : 'Sin registro'}
                 </p>
+              </div>
+              <div className="sm:border-l sm:border-slate-200 sm:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Próximo seguimiento</p>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <p className="text-base font-black text-slate-900">
+                    {fechaProximoSeg ? formatearFechaCorta(fechaProximoSeg) : 'Por programar'}
+                  </p>
+                  {urgenciaActual === 'vencido' && (
+                    <span className="bg-red-100 text-[#fa0101] text-[10px] font-black px-2 py-0.5 rounded-full">
+                      Vencido
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Filtros y orden */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={filtroTipoAct}
+                  onChange={(e) => setFiltroTipoAct(e.target.value)}
+                  className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-slate-700"
+                >
+                  <option value="Todas">Todas las actividades</option>
+                  <option value="Llamada">Llamada</option>
+                  <option value="WhatsApp">WhatsApp</option>
+                  <option value="Oficina">Visita en oficina</option>
+                  <option value="Actualización comercial">Actualización comercial</option>
+                </select>
+
+                <select
+                  value={filtroResAct}
+                  onChange={(e) => setFiltroResAct(e.target.value)}
+                  className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-slate-700"
+                >
+                  <option value="Todos">Todos los resultados</option>
+                  <option value="Contactado">Contactado</option>
+                  <option value="Asesoría realizada">Asesoría realizada</option>
+                  <option value="Cotización enviada">Cotización enviada</option>
+                  <option value="Sin respuesta">Sin respuesta</option>
+                  <option value="Pago inicial confirmado">Pago inicial confirmado</option>
+                  <option value="No interesado">No interesado</option>
+                </select>
               </div>
 
               <button
                 type="button"
-                onClick={() => setMostrandoFormActividad((prev) => !prev)}
-                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                onClick={() =>
+                  setOrdenAct((prev) => (prev === 'recientes' ? 'antiguas' : 'recientes'))
+                }
+                className="border border-slate-200 bg-white hover:bg-slate-50 rounded-xl px-3.5 py-2 text-xs font-bold text-[#00006a] cursor-pointer"
               >
-                {mostrandoFormActividad ? 'Cerrar formulario' : '+ Registrar actividad'}
+                ⇅ {ordenAct === 'recientes' ? 'Más recientes' : 'Más antiguas'}
               </button>
+            </div>
 
-              {mostrandoFormActividad && (
-                <form
-                  onSubmit={guardarActividad}
-                  className="bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 space-y-3"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Canal / Tipo de actividad
-                      </label>
-                      <select
-                        value={tipoInteraccion}
-                        onChange={(e) => setTipoInteraccion(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                      >
-                        <option value="Llamada">Llamada Telefónica</option>
-                        <option value="WhatsApp">Mensaje de WhatsApp</option>
-                        <option value="Oficina">Visita a Oficina</option>
-                        <option value="Seguimiento">Seguimiento Programado</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Próximo seguimiento (Para Agenda)
-                      </label>
+            {/* Formulario para registrar nueva actividad */}
+            {mostrandoFormActividad && (
+              <form
+                onSubmit={guardarActividad}
+                className="bg-[#00006a]/[0.03] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-3.5"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-black text-[#00006a]">Registrar nueva actividad</h4>
+                  <button
+                    type="button"
+                    onClick={() => setMostrandoFormActividad(false)}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Cerrar ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Canal</label>
+                    <select
+                      value={actCanal}
+                      onChange={(e) => setActCanal(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Llamada">Llamada</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="Oficina">Visita en oficina</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Resultado</label>
+                    <select
+                      value={actResultado}
+                      onChange={(e) => setActResultado(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Contactado">Contactado</option>
+                      <option value="Asesoría realizada">Asesoría realizada</option>
+                      <option value="Cotización enviada">Cotización enviada</option>
+                      <option value="Sin respuesta">Sin respuesta</option>
+                      <option value="No interesado">No interesado</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Objeción principal
+                    </label>
+                    <select
+                      value={actObjecion}
+                      onChange={(e) => setActObjecion(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      {OBJECIONES_PRINCIPALES.map((obj) => (
+                        <option key={obj} value={obj}>
+                          {obj}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Acuerdos y compromisos
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={actDetalles}
+                    onChange={(e) => setActDetalles(e.target.value)}
+                    placeholder="Ej. Resolver dudas con su familia y confirmar interés el lunes..."
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Próxima acción
+                    </label>
+                    <select
+                      value={actProximaAccion}
+                      onChange={(e) => setActProximaAccion(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                    >
+                      <option value="Llamada de seguimiento">Llamada de seguimiento</option>
+                      <option value="Enviar cotización">Enviar cotización</option>
+                      <option value="Resolver dudas y confirmar interés">
+                        Resolver dudas y confirmar interés
+                      </option>
+                      <option value="Confirmar pago inicial">Confirmar pago inicial</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Próximo seguimiento (Fecha y hora)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
                       <input
                         type="date"
-                        value={proximoRecontacto}
-                        onChange={(e) => setProximoRecontacto(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                        value={actFechaSeg}
+                        onChange={(e) => setActFechaSeg(e.target.value)}
+                        className="border border-slate-300 bg-white rounded-xl px-2.5 py-2 text-xs font-bold text-[#00006a]"
+                      />
+                      <input
+                        type="time"
+                        value={actHoraSeg}
+                        onChange={(e) => setActHoraSeg(e.target.value)}
+                        className="border border-slate-300 bg-white rounded-xl px-2.5 py-2 text-xs font-bold text-[#00006a]"
                       />
                     </div>
                   </div>
-
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Acuerdos, dudas y notas del contacto
+                      Canal del siguiente contacto
                     </label>
-                    <textarea
-                      rows={3}
-                      value={detallesInteraccion}
-                      onChange={(e) => setDetallesInteraccion(e.target.value)}
-                      placeholder="Ej. Se explicó proceso y costos; enviará pasaporte el viernes..."
+                    <select
+                      value={actCanalSig}
+                      onChange={(e) => setActCanalSig(e.target.value)}
                       className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                    />
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={guardandoActividad}
-                      className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
                     >
-                      {guardandoActividad ? 'Guardando...' : 'Guardar actividad'}
-                    </button>
+                      <option value="Llamada">Llamada</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="Oficina">Visita en oficina</option>
+                    </select>
                   </div>
-                </form>
-              )}
-
-              {cargandoActividades ? (
-                <div className="py-8 flex justify-center">
-                  <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#00006a]"></div>
                 </div>
-              ) : actividades.length === 0 ? (
-                <p className="text-sm text-slate-500 pt-2">
-                  Todavía no hay actividades registradas.
-                </p>
-              ) : (
-                <div className="space-y-3 pt-2">
-                  {actividades.map((act) => (
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={guardandoActividad}
+                    className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {guardandoActividad ? 'Guardando...' : 'Guardar actividad'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Listado de actividades */}
+            {cargandoActividades ? (
+              <div className="py-8 flex justify-center">
+                <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#00006a]" />
+              </div>
+            ) : actividadesFiltradas.length === 0 ? (
+              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+                Todavía no hay actividades registradas con este filtro.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {actividadesFiltradas.map((act) => {
+                  const fechaSegAct = extraerFechaYYYYMMDD(act.proximo_recontacto);
+                  const vencidoAct = Boolean(fechaSegAct && fechaSegAct < obtenerHoyLocalISO());
+
+                  return (
                     <div
                       key={act.id}
                       className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <span className="font-black text-base text-[#00006a]">
-                          {act.tipo_interaccion}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-500">
-                          {act.fecha_interaccion}
-                        </span>
-                      </div>
-
-                      <div>
-                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
-                          Acuerdos y compromisos
-                        </p>
-                        <p className="text-sm text-slate-800 mt-1">{act.detalles}</p>
-                      </div>
-
-                      <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-xl p-3.5 text-xs sm:text-sm">
-                        <p className="font-bold text-[#00006a]">Próximo seguimiento acordado</p>
-                        {act.proximo_recontacto ? (
-                          <p className="text-slate-700 mt-1 font-semibold">
-                            Fecha programada:{' '}
-                            <span className="text-[#fa0101] font-bold">
-                              {act.proximo_recontacto}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-base text-[#00006a]">
+                              {act.tipo_interaccion}
+                            </span>
+                            {act.resultado && (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeResultadoActividad(
+                                  act.resultado
+                                )}`}
+                              >
+                                {act.resultado}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Registrado por:{' '}
+                            <span className="font-semibold text-slate-700">
+                              {act.registrado_por || datosLocales.vendedor_nombre || 'Equipo ACF'}
                             </span>
                           </p>
-                        ) : (
-                          <p className="text-slate-500 mt-1">No se programó otro seguimiento.</p>
-                        )}
+                        </div>
+
+                        <span className="text-xs font-semibold text-slate-500">
+                          {formatearFechaCorta(act.fecha_interaccion)}
+                        </span>
                       </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+                        {act.resultado && (
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">Resultado</p>
+                            <p className="font-bold text-slate-800 mt-0.5">{act.resultado}</p>
+                          </div>
+                        )}
+                        {act.objecion_principal && (
+                          <div>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Objeción principal
+                            </p>
+                            <p className="font-bold text-slate-800 mt-0.5">
+                              {act.objecion_principal}
+                            </p>
+                          </div>
+                        )}
+                        <div className={act.objecion_principal ? '' : 'md:col-span-2'}>
+                          <p className="text-[11px] font-semibold text-slate-500">
+                            Acuerdos y compromisos
+                          </p>
+                          <p className="font-semibold text-slate-800 mt-0.5">{act.detalles}</p>
+                        </div>
+                      </div>
+
+                      {act.proximo_recontacto && (
+                        <div
+                          className={`rounded-xl px-3.5 py-2.5 text-xs font-bold flex flex-wrap items-center gap-2 ${
+                            vencidoAct
+                              ? 'bg-red-50 text-[#fa0101] border border-red-100'
+                              : 'bg-blue-50/70 text-[#00006a] border border-blue-100'
+                          }`}
+                        >
+                          <span>
+                            Próximo seguimiento:{' '}
+                            {formatearFechaHora(act.proximo_recontacto, act.hora_recontacto)}
+                            {act.canal_siguiente ? ` · ${act.canal_siguiente}` : ''}
+                          </span>
+                          {vencidoAct && (
+                            <span className="bg-[#fa0101] text-white px-2 py-0.5 rounded-full text-[10px]">
+                              Vencido
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
         {/* ======================================================
-            PESTAÑA 4: VENTAS Y COTIZACIÓN PDF
+            PESTAÑA 4: VENTAS Y COTIZACIÓN (TARIFAS OFICIALES ACF)
             ====================================================== */}
         {pestana === 'ventas' && (
           <div className="space-y-5">
-            <div>
-              <h3 className="text-lg font-black text-slate-900">Gestión de ventas</h3>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Prepara la propuesta comercial, revísala en vista previa, descarga el PDF de ACF y compártelo por WhatsApp.
-              </p>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h4 className="text-base font-black text-slate-900">Información del servicio</h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Estos datos se recuperan automáticamente del registro del expediente.
+                <h3 className="text-lg font-black text-slate-900">Ventas y cotización</h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Genera propuestas comerciales con las tarifas oficiales de ACF y registra el estado de contratación.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setMostrandoHistorialCot((prev) => !prev)}
+                className="w-full sm:w-auto border border-slate-300 bg-white hover:bg-slate-50 text-[#00006a] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                Historial de cotizaciones ({historialCotizaciones.length})
+              </button>
+            </div>
 
-              <div className="bg-[#00006a]/[0.03] border border-[#00006a]/15 rounded-2xl p-4 space-y-3">
-                <div>
-                  <p className="text-sm font-black text-[#00006a]">Tipo de cotización</p>
+            {mostrandoHistorialCot && (
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                <h4 className="text-xs font-black text-[#00006a] uppercase tracking-wide">
+                  Cotizaciones guardadas
+                </h4>
+                {historialCotizaciones.length === 0 ? (
                   <p className="text-xs text-slate-500">
-                    Elige si todos llevan el mismo precio/servicio o si cada beneficiario tiene su propio monto.
+                    Aún no has guardado ninguna cotización para este expediente.
                   </p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2.5">
+                ) : (
+                  <div className="space-y-2">
+                    {historialCotizaciones.map((cot) => (
+                      <div
+                        key={cot.id}
+                        className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-black text-[#00006a]">
+                            {cot.referencia} · {cot.servicio}
+                          </p>
+                          <p className="text-slate-500">
+                            {formatearFechaCorta(cot.fecha)} · {cot.solicitantes.length} solicitante(s) · Asesor: {cot.asesor}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-black text-slate-900">
+                            {formatearMonedaUSD(cot.total_usd)}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#00006a] font-bold">
+                            {cot.estado}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Barra de 4 métricas de Ventas */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">Solicitantes</p>
+                <p className="text-lg sm:text-xl font-black text-slate-900 mt-0.5">{numCotizados}</p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Valor de la propuesta</p>
+                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5">
+                  {formatearMonedaUSD(valorPropuestaUSD)}
+                </p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Pago inicial requerido</p>
+                <p className="text-lg sm:text-xl font-black text-[#00006a] mt-0.5">
+                  {formatearMonedaUSD(pagoInicialRequeridoUSD)}
+                </p>
+              </div>
+              <div className="lg:border-l lg:border-slate-200 lg:pl-4">
+                <p className="text-xs font-semibold text-slate-500">Pagos confirmados</p>
+                <p className="text-lg sm:text-xl font-black text-emerald-700 mt-0.5">
+                  {formatearMonedaUSD(pagosConfirmadosNum)}
+                </p>
+              </div>
+            </div>
+
+            {/* Panel principal en 2 columnas */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Izquierda: Información del servicio */}
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
+                <h4 className="text-base font-black text-[#00006a]">Información del servicio</h4>
+
+                <div className="inline-flex bg-slate-100 border border-slate-200 p-1 rounded-xl">
                   <button
                     type="button"
                     onClick={() => setTipoCotizacion('unico')}
-                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                       tipoCotizacion === 'unico'
-                        ? 'bg-[#00006a] text-white shadow-xs'
-                        : 'bg-white text-[#00006a] border border-[#00006a]/25 hover:bg-[#00006a]/5'
+                        ? 'bg-[#00006a] text-white'
+                        : 'text-slate-600 hover:text-[#00006a]'
                     }`}
                   >
                     Un servicio para todos
@@ -1765,280 +2101,318 @@ export default function DetalleProspecto({
                   <button
                     type="button"
                     onClick={() => setTipoCotizacion('varios')}
-                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                       tipoCotizacion === 'varios'
-                        ? 'bg-[#00006a] text-white shadow-xs'
-                        : 'bg-white text-[#00006a] border border-[#00006a]/25 hover:bg-[#00006a]/5'
+                        ? 'bg-[#00006a] text-white'
+                        : 'text-slate-600 hover:text-[#00006a]'
                     }`}
                   >
-                    Cotización por beneficiario
+                    Por solicitante
                   </button>
+                </div>
+
+                {tipoCotizacion === 'unico' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                    <div className="sm:col-span-7">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Servicio
+                      </label>
+                      <select
+                        value={servicioSeleccionado}
+                        onChange={(e) => setServicioSeleccionado(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900"
+                      >
+                        {CATALOGO_SERVICIOS_ACF.map((item) => (
+                          <option key={item.nombre} value={item.nombre}>
+                            {item.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Precio por persona
+                      </label>
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                        <svg
+                          className="w-4 h-4 text-[#00006a] shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2.2}
+                          viewBox="0 0 24 24"
+                        >
+                          <rect x="5" y="11" width="14" height="10" rx="2" />
+                          <path d="M8 11V7a4 4 0 018 0v4" />
+                        </svg>
+                        <div>
+                          <p className="text-sm font-black text-[#00006a] leading-tight">
+                            {formatearMonedaUSD(catalogoActual.precio)}
+                          </p>
+                          <p className="text-[10px] font-semibold text-slate-500">
+                            Tarifa oficial ACF
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-bold text-slate-600 uppercase tracking-wide">
+                    Solicitantes incluidos
+                  </p>
+
+                  {familiares.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4">
+                      Completa el expediente o agrega al menos un solicitante en la pestaña Familiares para cotizar.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {familiares.map((fam) => {
+                        const inactivo = fam.estado_contratacion === 'No continúa';
+                        const incluido = !inactivo && idsIncluidos.includes(fam.id);
+                        const precioIndividual = obtenerPrecioSolicitante(fam);
+                        const nombreFull = `${fam.nombres} ${fam.apellidos}`.trim();
+
+                        return (
+                          <div
+                            key={fam.id}
+                            className={`border rounded-xl p-3 flex flex-col gap-2 ${
+                              inactivo
+                                ? 'bg-slate-50 border-slate-200 opacity-60'
+                                : incluido
+                                ? 'bg-[#00006a]/[0.03] border-[#00006a]/30'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <label className="flex items-center gap-2.5 cursor-pointer min-w-0">
+                                <input
+                                  type="checkbox"
+                                  disabled={inactivo}
+                                  checked={incluido}
+                                  onChange={() =>
+                                    setIdsIncluidos((prev) =>
+                                      prev.includes(fam.id)
+                                        ? prev.filter((id) => id !== fam.id)
+                                        : [...prev, fam.id]
+                                    )
+                                  }
+                                  className="w-4 h-4 accent-[#00006a] shrink-0"
+                                />
+                                <span
+                                  className={`text-xs sm:text-sm font-bold truncate ${
+                                    inactivo ? 'line-through text-slate-500' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {nombreFull} · {fam.parentesco}
+                                </span>
+                              </label>
+
+                              <span className="text-xs sm:text-sm font-black text-[#00006a] shrink-0">
+                                {inactivo ? 'No continúa' : formatearMonedaUSD(precioIndividual)}
+                              </span>
+                            </div>
+
+                            {tipoCotizacion === 'varios' && incluido && (
+                              <select
+                                value={
+                                  serviciosPorSolicitante[fam.id] || CATALOGO_SERVICIOS_ACF[0].nombre
+                                }
+                                onChange={(e) =>
+                                  setServiciosPorSolicitante((prev) => ({
+                                    ...prev,
+                                    [fam.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                              >
+                                {CATALOGO_SERVICIOS_ACF.map((cat) => (
+                                  <option key={cat.nombre} value={cat.nombre}>
+                                    {cat.nombre} ({formatearMonedaUSD(cat.precio)})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="space-y-3">
-                  {tipoCotizacion === 'unico' ? (
-                    <>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
-                          Servicio solicitado
-                        </label>
-                        <input
-                          type="text"
-                          value={servicioCotizacion}
-                          onChange={(e) => setServicioCotizacion(e.target.value)}
-                          className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-600 mb-1">
-                            Precio por persona (USD)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="10"
-                            value={precioPorPersona}
-                            onChange={(e) => setPrecioPorPersona(e.target.value)}
-                            className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#00006a]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-600 mb-1">
-                            Pago inicial (USD)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="10"
-                            value={pagoInicial}
-                            onChange={(e) => setPagoInicial(e.target.value)}
-                            className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="text-xs font-bold text-slate-600 uppercase tracking-wide">
-                        Servicio y precio individual por beneficiario
-                      </p>
-                      <div className="space-y-2.5">
-                        {personasSeleccionadas.map((etiqueta) => {
-                          const item = obtenerCotizacionIndividual(etiqueta);
-                          return (
-                            <div
-                              key={etiqueta}
-                              className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2"
-                            >
-                              <p className="text-xs font-black text-[#00006a]">{etiqueta}</p>
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
-                                    Servicio
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={item.servicio}
-                                    onChange={(e) =>
-                                      actualizarCotizacionIndividual(
-                                        etiqueta,
-                                        'servicio',
-                                        e.target.value
-                                      )
-                                    }
-                                    className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
-                                    Precio (USD)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="10"
-                                    value={item.precio}
-                                    onChange={(e) =>
-                                      actualizarCotizacionIndividual(
-                                        etiqueta,
-                                        'precio',
-                                        e.target.value
-                                      )
-                                    }
-                                    className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-black text-[#00006a]"
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-600 mb-1">
-                          Pago inicial total (USD)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="10"
-                          value={pagoInicial}
-                          onChange={(e) => setPagoInicial(e.target.value)}
-                          className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-sm font-black text-[#fa0101]"
-                        />
-                      </div>
+              {/* Derecha: Resumen de cotización */}
+              <div className="lg:col-span-5 bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-base font-black text-[#00006a]">Resumen de cotización</h4>
+                      <span className="bg-blue-100 text-[#00006a] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                        {estadoCotizacionBadge}
+                      </span>
                     </div>
-                  )}
+                    <span className="text-xs font-bold text-slate-500">Ref. {referenciaPDF}</span>
+                  </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">
-                      Condiciones de pago
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={condicionesCotizacion}
-                      onChange={(e) => setCondicionesCotizacion(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
-                    />
+                  <p className="text-3xl sm:text-4xl font-black text-[#00006a]">
+                    {formatearMonedaUSD(valorPropuestaUSD)}
+                  </p>
+
+                  <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80 text-xs sm:text-sm">
+                    <div className="py-2.5 flex justify-between gap-2">
+                      <span className="text-slate-600">
+                        Pago inicial (${TARIFAS_ACF.PAGO_INICIAL_POR_PERSONA} por persona)
+                      </span>
+                      <span className="font-black text-slate-900">
+                        {formatearMonedaUSD(pagoInicialRequeridoUSD)}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex justify-between gap-2">
+                      <span className="text-slate-600">
+                        Monto requerido para gestionar (${TARIFAS_ACF.MONTO_GESTION_POR_PERSONA} por persona)
+                      </span>
+                      <span className="font-black text-slate-900">
+                        {formatearMonedaUSD(montoGestionRequeridoUSD)}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex justify-between gap-2">
+                      <span className="font-bold text-slate-800">Saldo pendiente actual</span>
+                      <span className="font-black text-[#00006a]">
+                        {formatearMonedaUSD(saldoPendienteUSD)}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
-                  <p className="text-xs font-bold text-slate-600 uppercase tracking-wide">
-                    Beneficiarios que recibirán los servicios
-                  </p>
-                  <div className="space-y-2">
-                    {familiaresParseados.map((persona) => {
-                      const marcado =
-                        persona.activo && beneficiariosSeleccionados.includes(persona.etiquetaCorta);
-                      return (
-                        <label
-                          key={persona.raw}
-                          className={`flex items-center gap-3 p-3.5 rounded-xl border transition-colors ${
-                            !persona.activo
-                              ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-                              : marcado
-                              ? 'bg-[#00006a]/[0.04] border-[#00006a]/40 cursor-pointer'
-                              : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={!persona.activo}
-                            checked={marcado}
-                            onChange={() => toggleBeneficiario(persona.etiquetaCorta)}
-                            className="w-4 h-4 accent-[#00006a] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p
-                                className={`text-sm font-bold break-words ${
-                                  persona.activo ? 'text-slate-900' : 'text-slate-500 line-through'
-                                }`}
-                              >
-                                {persona.etiquetaCorta}
-                              </p>
-                              {!persona.activo && (
-                                <span className="bg-slate-200 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                  No continúa
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500">
-                              {persona.pais}
-                              {persona.estado && persona.estado !== 'Sin especificar'
-                                ? ` • ${persona.estado}`
-                                : ''}
-                              {` • ${
-                                persona.tramite === 'Ambas'
-                                  ? 'Ambas (Visa y Pasaporte)'
-                                  : persona.tramite
-                              }`}
-                            </p>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <p className="text-xs font-bold text-[#00006a] pt-1">
-                    {personasSeleccionadas.length} beneficiario(s) incluido(s) en la propuesta.
-                  </p>
-                </div>
+                <p className="text-xs text-slate-600 bg-white/80 border border-slate-200 rounded-xl px-3 py-2.5">
+                  Liquidación: una semana antes de la cita consular.
+                </p>
               </div>
             </div>
 
-            {/* Tarjeta: Resumen + Vista previa PDF + Descargar PDF + Abrir WhatsApp */}
-            <div className="bg-[#00006a]/[0.03] border border-[#00006a]/20 rounded-2xl p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-base font-black text-[#00006a]">{servicioResumen}</h4>
-                  <span className="bg-white border border-[#00006a]/20 text-[#00006a] px-2.5 py-0.5 rounded-full text-[11px] font-bold">
-                    Ref. {referenciaPDF}
-                  </span>
-                </div>
-                <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold">
-                  Cotización activa
-                </span>
+            {/* Estado de contratación + Pagos confirmados + Comisión interna */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-center shadow-2xs">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Estado de contratación
+                </label>
+                <select
+                  value={estadoContratacion}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEstadoContratacion(val);
+                    if (
+                      (val === 'Pago inicial confirmado' || val === 'Contratado') &&
+                      pagosConfirmadosNum === 0 &&
+                      pagoInicialRequeridoUSD > 0
+                    ) {
+                      setPagosConfirmadosInput(String(pagoInicialRequeridoUSD));
+                    }
+                  }}
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                >
+                  <option value="Pendiente de contratación">Pendiente de contratación</option>
+                  <option value="Cotización enviada">Cotización enviada</option>
+                  <option value="Pago inicial confirmado">Pago inicial confirmado</option>
+                  <option value="Contratado">Contratado</option>
+                </select>
               </div>
 
-              <div className="space-y-1">
-                <p className="text-xs text-slate-600 font-semibold">
-                  Personas incluidas:{' '}
-                  <span className="font-bold text-slate-900">{personasSeleccionadas.length}</span>
-                </p>
-                <p className="text-2xl sm:text-3xl font-black text-[#00006a]">
-                  ${totalUSD.toLocaleString('en-US')} USD
-                </p>
-                <p className="text-sm text-slate-700">
-                  Pago inicial propuesto:{' '}
-                  <span className="font-black text-[#fa0101]">
-                    ${pagoInicialNum.toLocaleString('en-US')} USD
-                  </span>
-                </p>
-                <p className="text-xs sm:text-sm text-slate-600">
-                  <span className="font-bold text-slate-800">Condiciones:</span>{' '}
-                  {condicionesCotizacion}
-                </p>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Pagos confirmados (USD)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={pagosConfirmadosInput}
+                  onChange={(e) => setPagosConfirmadosInput(e.target.value)}
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-black text-emerald-700"
+                />
               </div>
 
-              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-2">
+              <div className="md:border-l md:border-slate-200 md:pl-5">
+                <p className="text-xs font-bold text-slate-500">Comisión potencial</p>
+                <p className="text-xl font-black text-[#00006a] mt-0.5">
+                  {formatearMonedaUSD(comisionPotencialUSD)}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Uso interno · ${TARIFAS_ACF.COMISION_POR_PERSONA} por persona
+                </p>
+              </div>
+            </div>
+
+            {mensajeCotizacion && (
+              <div
+                className={`rounded-xl px-4 py-3 text-xs sm:text-sm font-bold border ${
+                  mensajeCotizacion.tipo === 'exito'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : 'bg-red-50 border-red-200 text-[#fa0101]'
+                }`}
+              >
+                {mensajeCotizacion.texto}
+              </div>
+            )}
+
+            {/* Botonera inferior */}
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-200">
+              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
                 <button
                   type="button"
                   onClick={() => void handleVistaPreviaPDF()}
                   disabled={procesandoPDF !== null}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#00006a] hover:bg-[#00004d] text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  <span>{procesandoPDF === 'preview' ? 'Abriendo...' : 'Vista previa PDF'}</span>
+                  {procesandoPDF === 'preview' ? 'Abriendo...' : 'Vista previa PDF'}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleDescargarPDF()}
                   disabled={procesandoPDF !== null}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#00006a]/5 text-[#00006a] border border-[#00006a]/30 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+                  className="bg-white hover:bg-slate-50 border border-[#00006a]/30 text-[#00006a] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  <span>{procesandoPDF === 'descarga' ? 'Descargando...' : 'Descargar PDF'}</span>
+                  {procesandoPDF === 'descarga' ? 'Descargando...' : 'Descargar PDF'}
                 </button>
 
-                {linkWhatsAppCotizacion && (
+                {linkWACotizacion && (
                   <a
-                    href={linkWhatsAppCotizacion}
+                    href={linkWACotizacion}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                    className="inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors"
                   >
-                    <span>Abrir WhatsApp</span>
+                    Compartir por WhatsApp
                   </a>
                 )}
               </div>
+
+              <button
+                type="button"
+                disabled={guardandoCotizacion}
+                onClick={() => void guardarCotizacion()}
+                className="bg-[#fa0101] hover:bg-red-700 text-white px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {guardandoCotizacion ? 'Guardando...' : 'Guardar cotización'}
+              </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* Modal Completar / Editar expediente */}
+      <CompletarExpedienteModal
+        isOpen={modalExpedienteAbierto}
+        prospecto={datosLocales}
+        nombreAsesor={nombreAsesor}
+        onClose={() => setModalExpedienteAbierto(false)}
+        onGuardado={() => {
+          void cargarBitacora(datosLocales.id);
+          onActualizado();
+        }}
+      />
     </div>
   );
 }

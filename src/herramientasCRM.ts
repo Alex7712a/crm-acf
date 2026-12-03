@@ -8,14 +8,12 @@ export interface DatosCotizacionPDF {
   personasIncluidas: string[];
   precioPorPersona: number;
   pagoInicial: number;
+  montoGestion?: number;
+  pagosConfirmados?: number;
   condiciones: string;
   asesor?: string | null;
 }
 
-/**
- * Elimina emojis y caracteres fuera de Latin-1 que corrompen la tipografía en jsPDF,
- * conservando acentos, eñes y signos en español.
- */
 export function limpiarTextoPDF(texto?: string | null): string {
   if (!texto) return '';
   return texto
@@ -41,6 +39,13 @@ export function generarEnlaceWhatsApp(
 
   const texto = mensaje ? `&text=${encodeURIComponent(mensaje)}` : '';
   return `https://api.whatsapp.com/send?phone=${digitos}${texto}`;
+}
+
+export function generarEnlaceLlamada(telefono?: string | null): string | null {
+  if (!telefono) return null;
+  const limpio = telefono.replace(/[^\d+]/g, '');
+  if (!limpio) return null;
+  return `tel:${limpio}`;
 }
 
 async function cargarImagenBase64(ruta: string): Promise<string | null> {
@@ -85,7 +90,7 @@ async function construirDocumentoPDF(
   const asesorLimpio = limpiarTextoPDF(datos.asesor) || 'Equipo Amor Cruzando Fronteras';
   const condicionesLimpias =
     limpiarTextoPDF(datos.condiciones) ||
-    'Sujeto a confirmación de documentos e inicio de trámite.';
+    'Liquidación: una semana antes de la cita consular.';
 
   const personasLimpias = datos.personasIncluidas
     .map((p) => limpiarTextoPDF(p))
@@ -94,23 +99,24 @@ async function construirDocumentoPDF(
 
   const numPersonas = listaPersonas.length;
   const totalUSD = datos.precioPorPersona * numPersonas;
+  const pagosConfirmados = Math.max(0, Number(datos.pagosConfirmados) || 0);
+  const saldoPendiente = Math.max(0, totalUSD - pagosConfirmados);
   const fechaHoy = new Date().toLocaleDateString('es-MX', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   });
 
-  // Cargar ambos recursos gráficos en paralelo
   const [logoOficialBase64, corazonBase64] = await Promise.all([
     cargarImagenBase64('/LOGO_ACF1.jpg'),
     cargarImagenBase64('/Feliz_ACF.jpeg'),
   ]);
 
-  // 1. Franja superior azul marino corporativo (#00006a)
+  // 1. Franja superior azul marino (#00006a)
   doc.setFillColor(0, 0, 106);
   doc.rect(0, 0, ancho, 6, 'F');
 
-  // 2. Encabezado con logo oficial e identidad de Amor Cruzando Fronteras
+  // 2. Encabezado corporativo
   if (logoOficialBase64) {
     doc.addImage(logoOficialBase64, 'JPEG', margen, 10, 24, 24);
   }
@@ -130,7 +136,6 @@ async function construirDocumentoPDF(
   doc.setTextColor(71, 85, 105);
   doc.text('Uniendo familias más allá de las fronteras', xMarca, 30.8);
 
-  // Etiqueta corporativa derecha
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
@@ -152,7 +157,7 @@ async function construirDocumentoPDF(
   doc.setTextColor(255, 255, 255);
   doc.text('COTIZACIÓN DE SERVICIOS', ancho / 2, y + 7.2, { align: 'center' });
 
-  // 4. Bloque de datos del cliente (alto 100% dinámico, cero encimes)
+  // 4. Datos del cliente
   y += 16;
   const colIzqX = margen + 5;
   const anchoColIzq = 104;
@@ -179,11 +184,9 @@ async function construirDocumentoPDF(
   doc.setDrawColor(219, 228, 255);
   doc.roundedRect(margen, y, anchoUtil, altoCajaDatos, 3, 3, 'FD');
 
-  // Divisor sutil entre columna izquierda y derecha
   doc.setDrawColor(203, 213, 225);
   doc.line(margen + 112.5, y + 5, margen + 112.5, y + altoCajaDatos - 5);
 
-  // Etiquetas en azul marino
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(0, 0, 106);
@@ -192,7 +195,6 @@ async function construirDocumentoPDF(
   doc.text('Fecha:', colDerX, yFila1Label);
   doc.text('Referencia:', colDerX, yFila2Label);
 
-  // Valores
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
@@ -201,14 +203,14 @@ async function construirDocumentoPDF(
   doc.text(fechaHoy, colDerX, yFila1Valor);
   doc.text(lineasRef, colDerX, yFila2Valor);
 
-  // 5. Banner rojo: Personas incluidas
+  // 5. Solicitantes incluidos
   y += altoCajaDatos + 8;
   doc.setFillColor(250, 1, 1);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('PERSONAS INCLUIDAS', margen + 4, y + 5.7);
+  doc.text('SOLICITANTES INCLUIDOS', margen + 4, y + 5.7);
 
   y += 14;
   doc.setFont('helvetica', 'normal');
@@ -218,23 +220,20 @@ async function construirDocumentoPDF(
   listaPersonas.forEach((persona, indice) => {
     const textoPersona = `${indice + 1}. ${persona}`;
     const lineasPersona = doc.splitTextToSize(textoPersona, anchoUtil - 8);
-
     if (y + lineasPersona.length * 5.2 > altoPagina - 36) {
       doc.addPage();
       y = 20;
     }
-
     doc.text(lineasPersona, margen + 4, y);
     y += lineasPersona.length * 5.2 + 1.5;
   });
 
-  // Salto seguro antes del resumen si queda poco espacio
-  if (y > altoPagina - 112) {
+  if (y > altoPagina - 118) {
     doc.addPage();
     y = 20;
   }
 
-  // 6. Banner azul: Resumen de cotización
+  // 6. Resumen de cotización
   y += 3;
   doc.setFillColor(0, 0, 106);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
@@ -246,13 +245,12 @@ async function construirDocumentoPDF(
   y += 12.5;
   doc.setFillColor(241, 245, 255);
   doc.setDrawColor(219, 228, 255);
-  doc.roundedRect(margen, y, anchoUtil, 30, 3, 3, 'FD');
+  doc.roundedRect(margen, y, anchoUtil, 32, 3, 3, 'FD');
 
-  // Columna izquierda del resumen
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Precio por persona', margen + 5, y + 8);
+  doc.text('Tarifa oficial ACF por persona', margen + 5, y + 8);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13.5);
@@ -262,42 +260,70 @@ async function construirDocumentoPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(51, 65, 85);
-  doc.text(`Personas incluidas: ${numPersonas}`, margen + 5, y + 23.5);
+  doc.text(`Solicitantes incluidos: ${numPersonas}`, margen + 5, y + 24.5);
 
-  // Caja derecha resaltada del total
   const cajaTotalX = margen + anchoUtil * 0.49;
   const cajaTotalW = anchoUtil * 0.48;
   doc.setFillColor(254, 242, 242);
   doc.setDrawColor(254, 202, 202);
-  doc.roundedRect(cajaTotalX, y + 4.5, cajaTotalW, 21, 2.5, 2.5, 'FD');
+  doc.roundedRect(cajaTotalX, y + 5, cajaTotalW, 22, 2.5, 2.5, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(220, 38, 38);
-  doc.text('TOTAL DE SERVICIOS', cajaTotalX + 5, y + 11);
+  doc.text('TOTAL DE SERVICIOS', cajaTotalX + 5, y + 11.5);
 
   doc.setFontSize(15.5);
   doc.setTextColor(250, 1, 1);
-  doc.text(formatoUSD(totalUSD), cajaTotalX + 5, y + 20.5);
+  doc.text(formatoUSD(totalUSD), cajaTotalX + 5, y + 21);
 
-  // 7. Pago inicial propuesto
-  y += 38;
-  const anchoPagoInicial = anchoUtil * 0.56;
+  // 7. Esquema de pagos ACF
+  y += 39;
+  const anchoBloque = datos.montoGestion ? (anchoUtil - 6) / 2 : anchoUtil * 0.56;
+
+  // Bloque Pago inicial
   doc.setFillColor(250, 1, 1);
-  doc.roundedRect(margen, y, anchoPagoInicial, 8.5, 2, 2, 'F');
+  doc.roundedRect(margen, y, anchoBloque, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setTextColor(255, 255, 255);
-  doc.text('PAGO INICIAL PROPUESTO', margen + 4, y + 5.7);
+  doc.text('PAGO INICIAL REQUERIDO', margen + 4, y + 5.7);
 
-  y += 16.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
+  doc.setFontSize(14);
   doc.setTextColor(0, 0, 106);
-  doc.text(formatoUSD(datos.pagoInicial), margen + 4, y);
+  doc.text(formatoUSD(datos.pagoInicial), margen + 4, y + 16.5);
 
-  // 8. Condiciones y observaciones (ancho completo para lectura limpia)
-  y += 10;
+  // Bloque Monto requerido para gestionar (si existe)
+  if (datos.montoGestion) {
+    const xDer = margen + anchoBloque + 6;
+    doc.setFillColor(0, 0, 106);
+    doc.roundedRect(xDer, y, anchoBloque, 8.5, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(255, 255, 255);
+    doc.text('MONTO PARA GESTIONAR', xDer + 4, y + 5.7);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(0, 0, 106);
+    doc.text(formatoUSD(datos.montoGestion), xDer + 4, y + 16.5);
+  }
+
+  y += 24;
+  if (pagosConfirmados > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    doc.text(
+      `Pagos confirmados: ${formatoUSD(pagosConfirmados)}   |   Saldo pendiente: ${formatoUSD(saldoPendiente)}`,
+      margen + 4,
+      y
+    );
+    y += 7;
+  }
+
+  // 8. Condiciones y observaciones
   doc.setFillColor(0, 0, 106);
   doc.roundedRect(margen, y, anchoUtil, 8.5, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
@@ -305,7 +331,7 @@ async function construirDocumentoPDF(
   doc.setTextColor(255, 255, 255);
   doc.text('CONDICIONES Y OBSERVACIONES', margen + 4, y + 5.7);
 
-  y += 13;
+  y += 12.5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
@@ -317,7 +343,7 @@ async function construirDocumentoPDF(
   doc.roundedRect(margen, y, anchoUtil, altoCondiciones, 2.5, 2.5, 'FD');
   doc.text(lineasCondiciones, margen + 5, y + 6.5);
 
-  // 9. Pie de página corporativo con teléfonos oficiales y corazón abajo a la derecha
+  // 9. Pie de página oficial
   doc.setDrawColor(226, 232, 240);
   doc.line(margen, altoPagina - 26, ancho - margen, altoPagina - 26);
 
@@ -349,12 +375,10 @@ async function construirDocumentoPDF(
     altoPagina - 6.5
   );
 
-  // Corazón ACF discreto en la esquina inferior derecha
   if (corazonBase64) {
     doc.addImage(corazonBase64, 'JPEG', ancho - margen - 17, altoPagina - 23.5, 17, 17);
   }
 
-  // Franja inferior roja sutil
   doc.setFillColor(250, 1, 1);
   doc.rect(0, altoPagina - 3, ancho, 3, 'F');
 
@@ -367,17 +391,13 @@ async function construirDocumentoPDF(
 
   const nombreArchivo = `Cotizacion_ACF_${nombreSeguro || 'Cliente'}.pdf`;
 
-  // Asigna el nombre real en las propiedades internas del documento PDF
   doc.setProperties({
     title: nombreArchivo,
     subject: `Cotización de Servicios - ${servicioLimpio}`,
     author: 'Amor Cruzando Fronteras',
   });
 
-  return {
-    doc,
-    nombreArchivo,
-  };
+  return { doc, nombreArchivo };
 }
 
 export async function descargarCotizacionPDF(datos: DatosCotizacionPDF): Promise<void> {
