@@ -19,7 +19,6 @@ import {
   calcularValorPotencial,
   clasificarUrgencia,
   esClienteContratado,
-  esUUIDValido,
   estiloPrioridad,
   extraerFechaYYYYMMDD,
   formatearFechaCorta,
@@ -57,8 +56,15 @@ interface Actividad {
 interface Props {
   prospecto: ProspectoCRM;
   nombreAsesor?: string;
+  esAdmin?: boolean;
   onVolver: () => void;
   onActualizado: () => void;
+}
+
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function esUUIDValido(valor?: string | null): valor is string {
+  return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
 }
 
 function obtenerMensajeError(error: unknown): string {
@@ -69,10 +75,17 @@ function obtenerMensajeError(error: unknown): string {
   return 'Error desconocido';
 }
 
+function formatearUSDConDecimales(monto: number): string {
+  return `$${monto.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} USD`;
+}
+
 function badgeResultadoActividad(resultado?: string | null): string {
   const r = (resultado || '').toLowerCase();
   if (r.includes('cotiz')) return 'bg-blue-50 text-[#00006a] border-blue-200';
-  if (r.includes('contact') || r.includes('asesor') || r.includes('interes')) {
+  if (r.includes('contact') || r.includes('asesor') || r.includes('interes') || r.includes('pago')) {
     return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   }
   if (r.includes('no interes')) return 'bg-red-50 text-[#fa0101] border-red-200';
@@ -82,6 +95,7 @@ function badgeResultadoActividad(resultado?: string | null): string {
 export default function DetalleProspecto({
   prospecto,
   nombreAsesor,
+  esAdmin = true,
   onVolver,
   onActualizado,
 }: Props) {
@@ -163,8 +177,9 @@ export default function DetalleProspecto({
       data: { session },
     } = await supabase.auth.getSession();
     const uidSesion = session?.user?.id;
-    if (esUUIDValido(uidSesion)) return uidSesion;
-    if (esUUIDValido(datosLocales.vendedor_id)) return datosLocales.vendedor_id.trim();
+    if (esUUIDValido(uidSesion)) return uidSesion.trim();
+    const vendId = datosLocales.vendedor_id;
+    if (esUUIDValido(vendId)) return vendId.trim();
     return null;
   };
 
@@ -233,11 +248,13 @@ export default function DetalleProspecto({
   }, [prospecto]);
 
   const nombreTitularLimpio = limpiarNombreVisible(datosLocales.nombre_cliente);
+  const primerNombreTitular = nombreTitularLimpio.split(/\s+/)[0] || nombreTitularLimpio;
   const estadoEeuuNormalizado = normalizarEstadoEEUU(datosLocales.titular_estado_eeuu);
   const familiares = obtenerFamiliaresDeProspecto(datosLocales);
   const familiaresActivos = familiares.filter((f) => f.estado_contratacion !== 'No continúa');
   const paisPrincipal = obtenerPaisLimpio(datosLocales);
   const esCliente = esClienteContratado(datosLocales);
+  const soloLecturaVendedor = !esAdmin && esCliente;
   const prioEstilo = estiloPrioridad(datosLocales.prioridad);
   const etapaEfectivaId = esCliente ? 'Primer_Pago' : normalizarEtapaId(datosLocales.estado);
   const etapaActualConfig = obtenerConfigEtapa(etapaEfectivaId);
@@ -253,9 +270,20 @@ export default function DetalleProspecto({
   const horaProximoSeg = actividadConSeguimiento?.hora_recontacto || null;
   const urgenciaActual = clasificarUrgencia(datosLocales, fechaProximoSeg);
 
+  const textoServicioWA =
+    datosLocales.tipo_tramite === 'Ambas'
+      ? 'trámite de Visa de Turista y Pasaporte'
+      : 'trámite de Visa de Turista';
+
+  const mensajeWADirecto = !datosLocales.expediente_completo
+    ? `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\nCon gusto le brindamos información sobre el *${textoServicioWA}*, ¿cómo podemos apoyarle?`
+    : datosLocales.tipo_modelo === 'familiar_usa'
+    ? `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras* 💙❤️ para dar seguimiento al *${textoServicioWA}* de su familia.`
+    : `👋 Hola ${primerNombreTitular}, le saludamos de *Amor Cruzando Fronteras* 💙❤️ para dar seguimiento a su *${textoServicioWA}*.`;
+
   const linkWADirecto = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola ${nombreTitularLimpio}, te saludamos de Amor Cruzando Fronteras para dar seguimiento a tu trámite migratorio.`,
+    mensajeWADirecto,
     datosLocales.nacionalidad
   );
   const linkLlamada = generarEnlaceLlamada(datosLocales.telefono);
@@ -343,21 +371,28 @@ export default function DetalleProspecto({
     asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
   };
 
+  const etiquetaSolicitantesWA =
+    numCotizados > 0
+      ? ` (${numCotizados} ${numCotizados === 1 ? 'solicitante' : 'solicitantes'})`
+      : '';
+
   const linkWACotizacion = generarEnlaceWhatsApp(
     datosLocales.telefono,
-    `Hola, le saludamos de *Amor Cruzando Fronteras.*\n\n` +
-      `Hemos preparado su cotización para *${servicioResumenPDF}* (${numCotizados} ${
-        numCotizados === 1 ? 'solicitante' : 'solicitantes'
-      }).\n\n` +
-      `*Total de servicios:* ${formatearMonedaUSD(valorPropuestaUSD)}\n` +
-      `*Pago inicial / apartado:* ${formatearMonedaUSD(pagoInicialRequeridoUSD)}\n` +
-      `*Monto para iniciar trámite:* ${formatearMonedaUSD(montoGestionRequeridoUSD)}\n` +
-      `*Referencia:* ${referenciaPDF}\n\n` +
-      `Enseguida le compartimos el documento PDF con todos los detalles. Estamos a sus órdenes.`,
+    `👋 Hola, le saludamos de *Amor Cruzando Fronteras.* 💙❤️\n\n` +
+      `Hemos preparado su cotización correspondiente al servicio de *${servicioResumenPDF}*${etiquetaSolicitantesWA}. 👥\n\n` +
+      `💰 *Total de servicios:* ${formatearUSDConDecimales(valorPropuestaUSD)}\n` +
+      `💵 *Pago inicial / apartado:* ${formatearUSDConDecimales(pagoInicialRequeridoUSD)}\n` +
+      `📋 *Inicio de trámite:* ${formatearUSDConDecimales(montoGestionRequeridoUSD)}\n\n` +
+      `📄 *Referencia:* ${referenciaPDF}\n\n` +
+      `📎 Enseguida le compartiremos el documento PDF con todos los detalles de su cotización.\n\n` +
+      `🤝 Estamos a sus órdenes para resolver sus dudas y acompañarle durante este proceso.\n\n` +
+      `❤️ *Amor Cruzando Fronteras*\n` +
+      `_Uniendo familias más allá de las fronteras._ ✈️`,
     datosLocales.nacionalidad
   );
 
   const cambiarEtapaRapida = async (nuevaEtapaId: string) => {
+    if (soloLecturaVendedor) return;
     setEtapa(nuevaEtapaId);
     setMensajeAvance(null);
     setGuardandoAvance(true);
@@ -413,6 +448,7 @@ export default function DetalleProspecto({
 
   const guardarAvanceComercial = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (soloLecturaVendedor) return;
     setMensajeAvance(null);
     setGuardandoAvance(true);
 
@@ -498,6 +534,7 @@ export default function DetalleProspecto({
   };
 
   const abrirNuevoFamiliar = () => {
+    if (soloLecturaVendedor) return;
     setFamiliarEditandoId(null);
     setFamParentesco('Mamá');
     setFamNombres('');
@@ -517,6 +554,7 @@ export default function DetalleProspecto({
   };
 
   const abrirEditarFamiliar = (f: FamiliarDetalle) => {
+    if (soloLecturaVendedor) return;
     setFamiliarEditandoId(f.id);
     setFamParentesco(f.parentesco || 'Familiar');
     setFamNombres(limpiarNombreVisible(f.nombres));
@@ -535,6 +573,7 @@ export default function DetalleProspecto({
   };
 
   const persistirListaFamiliares = async (nuevaLista: FamiliarDetalle[]) => {
+    if (soloLecturaVendedor) return;
     setGuardandoFamiliar(true);
     try {
       const activos = nuevaLista.filter((f) => f.estado_contratacion !== 'No continúa');
@@ -578,7 +617,7 @@ export default function DetalleProspecto({
 
   const guardarFamiliar = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!famNombres.trim() || !famApellidos.trim()) return;
+    if (soloLecturaVendedor || !famNombres.trim() || !famApellidos.trim()) return;
 
     const nuevoObjeto: FamiliarDetalle = {
       id: familiarEditandoId || `fam-${Date.now()}`,
@@ -614,6 +653,7 @@ export default function DetalleProspecto({
     idFam: string,
     nuevoEstado: FamiliarDetalle['estado_contratacion']
   ) => {
+    if (soloLecturaVendedor) return;
     const nuevaLista = familiares.map((f) =>
       f.id === idFam ? { ...f, estado_contratacion: nuevoEstado } : f
     );
@@ -697,6 +737,7 @@ export default function DetalleProspecto({
   };
 
   const guardarCotizacion = async () => {
+    if (soloLecturaVendedor) return;
     setMensajeCotizacion(null);
     setGuardandoCotizacion(true);
     try {
@@ -725,6 +766,11 @@ export default function DetalleProspecto({
         estadoContratacion === 'Pago inicial confirmado' ||
         pagosConfirmadosNum > 0;
 
+      const montoConfirmadoFinal =
+        !esAdmin && confirmaVenta && pagosConfirmadosNum === 0
+          ? pagoInicialRequeridoUSD
+          : pagosConfirmadosNum;
+
       const etapaSiguiente = confirmaVenta
         ? 'Primer_Pago'
         : estadoContratacion === 'Cotización enviada' &&
@@ -737,11 +783,11 @@ export default function DetalleProspecto({
         .update({
           cotizaciones: nuevaListaCot,
           valor_potencial: valorPropuestaUSD,
-          pagos_confirmados: pagosConfirmadosNum,
+          pagos_confirmados: montoConfirmadoFinal,
           estado_contratacion: estadoContratacion,
           estado: etapaSiguiente,
           estatus_pago:
-            pagosConfirmadosNum >= valorPropuestaUSD && valorPropuestaUSD > 0
+            montoConfirmadoFinal >= valorPropuestaUSD && valorPropuestaUSD > 0
               ? 'Liquidado'
               : confirmaVenta
               ? 'Abono_Inicial'
@@ -771,16 +817,17 @@ export default function DetalleProspecto({
         ...prev,
         cotizaciones: nuevaListaCot,
         valor_potencial: valorPropuestaUSD,
-        pagos_confirmados: pagosConfirmadosNum,
+        pagos_confirmados: montoConfirmadoFinal,
         estado_contratacion: estadoContratacion,
         estado: etapaSiguiente,
         estatus_pago:
-          pagosConfirmadosNum >= valorPropuestaUSD && valorPropuestaUSD > 0
+          montoConfirmadoFinal >= valorPropuestaUSD && valorPropuestaUSD > 0
             ? 'Liquidado'
             : confirmaVenta
             ? 'Abono_Inicial'
             : 'Pendiente',
       }));
+      setPagosConfirmadosInput(String(montoConfirmadoFinal));
       setEtapa(etapaSiguiente || 'Nuevos');
 
       await cargarBitacora(datosLocales.id);
@@ -788,7 +835,7 @@ export default function DetalleProspecto({
       setMensajeCotizacion({
         tipo: 'exito',
         texto: confirmaVenta
-          ? 'Cotización y pago inicial guardados. El prospecto pasó a Venta concretada (Cliente).'
+          ? 'Primer pago confirmado. El prospecto pasó a Cliente y queda listo para seguimiento administrativo.'
           : 'Cotización guardada correctamente en el historial del expediente.',
       });
     } catch (error: unknown) {
@@ -855,6 +902,17 @@ export default function DetalleProspecto({
           >
             ← Volver a la lista
           </button>
+
+          {soloLecturaVendedor && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-emerald-900 flex items-start gap-2.5">
+              <span className="font-black text-emerald-700 shrink-0">✓</span>
+              <p>
+                <span className="font-black">Venta concretada (Cliente):</span> el primer pago fue
+                confirmado y tu etapa comercial concluyó. Los pagos posteriores y el seguimiento del
+                trámite los gestiona el área administrativa.
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -926,15 +984,19 @@ export default function DetalleProspecto({
                 </a>
               )}
 
-              <button
-                type="button"
-                onClick={() => setModalExpedienteAbierto(true)}
-                className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>
-                  {datosLocales.expediente_completo ? 'Editar expediente' : 'Completar expediente'}
-                </span>
-              </button>
+              {!soloLecturaVendedor && (
+                <button
+                  type="button"
+                  onClick={() => setModalExpedienteAbierto(true)}
+                  className="inline-flex items-center justify-center gap-1.5 bg-[#00006a] hover:bg-[#00004d] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    {datosLocales.expediente_completo
+                      ? 'Editar expediente'
+                      : 'Completar expediente'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -952,7 +1014,8 @@ export default function DetalleProspecto({
           <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5">
             <div className="flex items-center justify-between gap-2 mb-2 px-1">
               <span className="text-[11px] font-black text-[#00006a] uppercase tracking-wider">
-                Etapa comercial ({etapaActualConfig.paso} de 6) — Clic para avanzar
+                Etapa comercial ({etapaActualConfig.paso} de 6)
+                {soloLecturaVendedor ? ' — Concluida' : ' — Clic para avanzar'}
               </span>
               <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
                 {etapaActualConfig.titulo}
@@ -968,9 +1031,11 @@ export default function DetalleProspecto({
                   <button
                     key={col.id}
                     type="button"
-                    disabled={guardandoAvance}
+                    disabled={guardandoAvance || soloLecturaVendedor}
                     onClick={() => void cambiarEtapaRapida(col.id)}
-                    className={`px-2.5 py-2 rounded-xl text-xs font-bold text-left transition-all cursor-pointer border flex items-center gap-1.5 ${
+                    className={`px-2.5 py-2 rounded-xl text-xs font-bold text-left transition-all border flex items-center gap-1.5 ${
+                      soloLecturaVendedor ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       esActual
                         ? esCierreVerde
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
@@ -1028,7 +1093,7 @@ export default function DetalleProspecto({
 
         {pestana === 'general' && (
           <div className="space-y-5">
-            {!datosLocales.expediente_completo && (
+            {!datosLocales.expediente_completo && !soloLecturaVendedor && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <span className="w-7 h-7 rounded-lg bg-amber-200/70 text-amber-800 flex items-center justify-center font-black text-sm shrink-0">
@@ -1203,12 +1268,13 @@ export default function DetalleProspecto({
                       Etapa comercial
                     </label>
                     <select
+                      disabled={soloLecturaVendedor}
                       value={etapa}
                       onChange={(e) => {
                         setEtapa(e.target.value);
                         setMensajeAvance(null);
                       }}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {ETAPAS_COMERCIALES.map((col) => (
                         <option key={col.id} value={col.id}>
@@ -1224,9 +1290,10 @@ export default function DetalleProspecto({
                       Resultado del acercamiento
                     </label>
                     <select
+                      disabled={soloLecturaVendedor}
                       value={resultadoAcercamiento}
                       onChange={(e) => setResultadoAcercamiento(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       <option value="Sin contactar">Sin contactar</option>
                       <option value="Contactado">Contactado</option>
@@ -1240,9 +1307,10 @@ export default function DetalleProspecto({
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Prioridad</label>
                     <select
+                      disabled={soloLecturaVendedor}
                       value={prioridad}
                       onChange={(e) => setPrioridad(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       <option value="Por determinar">Por determinar</option>
                       <option value="Alta">Alta</option>
@@ -1256,9 +1324,10 @@ export default function DetalleProspecto({
                       Objeción principal
                     </label>
                     <select
+                      disabled={soloLecturaVendedor}
                       value={objecion}
                       onChange={(e) => setObjecion(e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm"
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm disabled:bg-slate-50 disabled:text-slate-500"
                     >
                       {OBJECIONES_PRINCIPALES.map((obj) => (
                         <option key={obj} value={obj}>
@@ -1281,15 +1350,17 @@ export default function DetalleProspecto({
                   </div>
                 )}
 
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={guardandoAvance}
-                    className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    {guardandoAvance ? 'Guardando...' : 'Guardar avance comercial'}
-                  </button>
-                </div>
+                {!soloLecturaVendedor && (
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={guardandoAvance}
+                      className="w-full sm:w-auto bg-[#fa0101] hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {guardandoAvance ? 'Guardando...' : 'Guardar avance comercial'}
+                    </button>
+                  </div>
+                )}
               </div>
             </form>
 
@@ -1367,15 +1438,17 @@ export default function DetalleProspecto({
                   Administra a las personas que recibirán el servicio y su situación individual.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  mostrandoFormFamiliar ? setMostrandoFormFamiliar(false) : abrirNuevoFamiliar()
-                }
-                className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                {mostrandoFormFamiliar ? 'Cerrar formulario' : '+ Agregar familiar'}
-              </button>
+              {!soloLecturaVendedor && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    mostrandoFormFamiliar ? setMostrandoFormFamiliar(false) : abrirNuevoFamiliar()
+                  }
+                  className="w-full sm:w-auto bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                >
+                  {mostrandoFormFamiliar ? 'Cerrar formulario' : '+ Agregar familiar'}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
@@ -1409,7 +1482,7 @@ export default function DetalleProspecto({
               </div>
             </div>
 
-            {mostrandoFormFamiliar && (
+            {mostrandoFormFamiliar && !soloLecturaVendedor && (
               <form
                 onSubmit={guardarFamiliar}
                 className="bg-[#00006a]/[0.025] border border-[#00006a]/20 border-l-4 border-l-[#00006a] rounded-2xl p-4 sm:p-5 space-y-4"
@@ -1638,13 +1711,15 @@ export default function DetalleProspecto({
                 <p className="text-sm text-slate-500">
                   Todavía no hay familiares registrados en este expediente.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setModalExpedienteAbierto(true)}
-                  className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Completar expediente
-                </button>
+                {!soloLecturaVendedor && (
+                  <button
+                    type="button"
+                    onClick={() => setModalExpedienteAbierto(true)}
+                    className="bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Completar expediente
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -1696,60 +1771,62 @@ export default function DetalleProspecto({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            {!inactivo && (
+                          {!soloLecturaVendedor && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!inactivo && (
+                                <button
+                                  type="button"
+                                  disabled={guardandoFamiliar}
+                                  onClick={() =>
+                                    void cambiarEstatusFamiliar(
+                                      fam.id,
+                                      fam.estado_contratacion === 'Interesado'
+                                        ? 'Pendiente'
+                                        : 'Interesado'
+                                    )
+                                  }
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                                    fam.estado_contratacion === 'Interesado' ||
+                                    fam.estado_contratacion === 'Contratado'
+                                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                  }`}
+                                >
+                                  {fam.estado_contratacion === 'Contratado'
+                                    ? 'Contratado'
+                                    : fam.estado_contratacion === 'Interesado'
+                                    ? 'Interesado'
+                                    : 'Marcar interesado'}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => abrirEditarFamiliar(fam)}
+                                className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:border-[#00006a] hover:text-[#00006a] cursor-pointer"
+                              >
+                                Editar
+                              </button>
+
                               <button
                                 type="button"
                                 disabled={guardandoFamiliar}
                                 onClick={() =>
                                   void cambiarEstatusFamiliar(
                                     fam.id,
-                                    fam.estado_contratacion === 'Interesado'
-                                      ? 'Pendiente'
-                                      : 'Interesado'
+                                    inactivo ? 'Interesado' : 'No continúa'
                                   )
                                 }
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                                  fam.estado_contratacion === 'Interesado' ||
-                                  fam.estado_contratacion === 'Contratado'
-                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                                  inactivo
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                    : 'text-slate-500 hover:text-[#fa0101] hover:bg-red-50'
                                 }`}
                               >
-                                {fam.estado_contratacion === 'Contratado'
-                                  ? 'Contratado'
-                                  : fam.estado_contratacion === 'Interesado'
-                                  ? 'Interesado'
-                                  : 'Marcar interesado'}
+                                {inactivo ? 'Reactivar' : 'No continúa'}
                               </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => abrirEditarFamiliar(fam)}
-                              className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:border-[#00006a] hover:text-[#00006a] cursor-pointer"
-                            >
-                              Editar
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={guardandoFamiliar}
-                              onClick={() =>
-                                void cambiarEstatusFamiliar(
-                                  fam.id,
-                                  inactivo ? 'Interesado' : 'No continúa'
-                                )
-                              }
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                                inactivo
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                                  : 'text-slate-500 hover:text-[#fa0101] hover:bg-red-50'
-                              }`}
-                            >
-                              {inactivo ? 'Reactivar' : 'No continúa'}
-                            </button>
-                          </div>
+                            </div>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs sm:text-sm">
@@ -1848,13 +1925,15 @@ export default function DetalleProspecto({
                             Number(fam.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
                           )}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => abrirEditarFamiliar(fam)}
-                          className="font-bold text-[#00006a] hover:underline cursor-pointer"
-                        >
-                          Ver / editar información →
-                        </button>
+                        {!soloLecturaVendedor && (
+                          <button
+                            type="button"
+                            onClick={() => abrirEditarFamiliar(fam)}
+                            className="font-bold text-[#00006a] hover:underline cursor-pointer"
+                          >
+                            Ver / editar información →
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -2268,8 +2347,11 @@ export default function DetalleProspecto({
                 <div className="inline-flex bg-slate-100 border border-slate-200 p-1 rounded-xl">
                   <button
                     type="button"
+                    disabled={soloLecturaVendedor}
                     onClick={() => setTipoCotizacion('unico')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      soloLecturaVendedor ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       tipoCotizacion === 'unico'
                         ? 'bg-[#00006a] text-white'
                         : 'text-slate-600 hover:text-[#00006a]'
@@ -2279,8 +2361,11 @@ export default function DetalleProspecto({
                   </button>
                   <button
                     type="button"
+                    disabled={soloLecturaVendedor}
                     onClick={() => setTipoCotizacion('varios')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      soloLecturaVendedor ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       tipoCotizacion === 'varios'
                         ? 'bg-[#00006a] text-white'
                         : 'text-slate-600 hover:text-[#00006a]'
@@ -2297,9 +2382,10 @@ export default function DetalleProspecto({
                         Servicio
                       </label>
                       <select
+                        disabled={soloLecturaVendedor}
                         value={servicioSeleccionado}
                         onChange={(e) => setServicioSeleccionado(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900"
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 disabled:bg-slate-50"
                       >
                         {CATALOGO_SERVICIOS_ACF.map((item) => (
                           <option key={item.nombre} value={item.nombre}>
@@ -2370,7 +2456,7 @@ export default function DetalleProspecto({
                               <label className="flex items-center gap-2.5 cursor-pointer min-w-0">
                                 <input
                                   type="checkbox"
-                                  disabled={inactivo}
+                                  disabled={inactivo || soloLecturaVendedor}
                                   checked={incluido}
                                   onChange={() =>
                                     setIdsIncluidos((prev) =>
@@ -2397,6 +2483,7 @@ export default function DetalleProspecto({
 
                             {tipoCotizacion === 'varios' && incluido && (
                               <select
+                                disabled={soloLecturaVendedor}
                                 value={
                                   serviciosPorSolicitante[fam.id] || CATALOGO_SERVICIOS_ACF[0].nombre
                                 }
@@ -2406,7 +2493,7 @@ export default function DetalleProspecto({
                                     [fam.id]: e.target.value,
                                   }))
                                 }
-                                className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                                className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 disabled:bg-slate-50"
                               >
                                 {CATALOGO_SERVICIOS_ACF.map((cat) => (
                                   <option key={cat.nombre} value={cat.nombre}>
@@ -2526,6 +2613,7 @@ export default function DetalleProspecto({
                   Estado de contratación
                 </label>
                 <select
+                  disabled={soloLecturaVendedor}
                   value={estadoContratacion}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -2538,26 +2626,27 @@ export default function DetalleProspecto({
                       setPagosConfirmadosInput(String(pagoInicialRequeridoUSD));
                     }
                   }}
-                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a]"
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#00006a] disabled:bg-slate-50 disabled:text-slate-500"
                 >
                   <option value="Pendiente de contratación">Pendiente de contratación</option>
                   <option value="Cotización enviada">Cotización enviada</option>
                   <option value="Pago inicial confirmado">Pago inicial confirmado</option>
-                  <option value="Contratado">Contratado</option>
+                  {esAdmin && <option value="Contratado">Contratado</option>}
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Pagos confirmados (USD)
+                  {esAdmin ? 'Pagos confirmados (USD)' : 'Primer pago / apartado (USD)'}
                 </label>
                 <input
                   type="number"
                   min={0}
                   step={50}
+                  disabled={soloLecturaVendedor}
                   value={pagosConfirmadosInput}
                   onChange={(e) => setPagosConfirmadosInput(e.target.value)}
-                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-black text-emerald-700"
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-black text-emerald-700 disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </div>
 
@@ -2616,14 +2705,16 @@ export default function DetalleProspecto({
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={guardandoCotizacion}
-                onClick={() => void guardarCotizacion()}
-                className="bg-[#fa0101] hover:bg-red-700 text-white px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {guardandoCotizacion ? 'Guardando...' : 'Guardar cotización'}
-              </button>
+              {!soloLecturaVendedor && (
+                <button
+                  type="button"
+                  disabled={guardandoCotizacion}
+                  onClick={() => void guardarCotizacion()}
+                  className="bg-[#fa0101] hover:bg-red-700 text-white px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {guardandoCotizacion ? 'Guardando...' : 'Guardar cotización'}
+                </button>
+              )}
             </div>
           </div>
         )}
