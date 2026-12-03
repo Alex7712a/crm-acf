@@ -25,6 +25,12 @@ interface Props {
   onGuardado: () => void;
 }
 
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function esUUIDValido(valor?: string | null): valor is string {
+  return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
+}
+
 function separarNombreCompleto(nombreCompleto: string): { nombres: string; apellidos: string } {
   const limpio = (nombreCompleto || '').replace(/\s*\(Trae a [^)]+\)\s*/i, '').trim();
   const partes = limpio.split(/\s+/);
@@ -41,7 +47,7 @@ function separarTelefono(telefono?: string | null): { lada: string; numero: stri
   if (limpio.startsWith('+502')) return { lada: '+502', numero: limpio.slice(4).trim() };
   if (limpio.startsWith('+52')) return { lada: '+52', numero: limpio.slice(3).trim() };
   if (limpio.startsWith('+1')) return { lada: '+1', numero: limpio.slice(2).trim() };
-  return { lada: '+1', numero: limpio };
+  return { lada: '+52', numero: limpio };
 }
 
 function crearFamiliarVacio(
@@ -83,11 +89,12 @@ export default function CompletarExpedienteModal({
   // 1. Información de contacto
   const [nombresTitular, setNombresTitular] = useState('');
   const [apellidosTitular, setApellidosTitular] = useState('');
-  const [lada, setLada] = useState('+1');
+  const [lada, setLada] = useState('+52');
   const [telefono, setTelefono] = useState('');
   const [paisSolicitantes, setPaisSolicitantes] = useState<'México' | 'Guatemala'>('México');
   const [estadoUsa, setEstadoUsa] = useState('');
   const [asesorResponsable, setAsesorResponsable] = useState('');
+  const [vendedorIdValido, setVendedorIdValido] = useState<string | null>(null);
 
   // 2. Información comercial
   const [servicio, setServicio] = useState('Visa de Turista');
@@ -99,7 +106,7 @@ export default function CompletarExpedienteModal({
   const [familiares, setFamiliares] = useState<FamiliarDetalle[]>([]);
 
   // 4. Avance y seguimiento comercial
-  const [etapaComercial, setEtapaComercial] = useState('Contactados');
+  const [etapaComercial, setEtapaComercial] = useState('Primer_Contacto');
   const [resultadoAcercamiento, setResultadoAcercamiento] = useState('Contactado');
   const [prioridad, setPrioridad] = useState('Media');
   const [proximaAccion, setProximaAccion] = useState('Llamada de seguimiento');
@@ -136,6 +143,7 @@ export default function CompletarExpedienteModal({
     setPaisSolicitantes(paisDetectado);
     setEstadoUsa(prospecto.titular_estado_eeuu || '');
     setAsesorResponsable(prospecto.vendedor_nombre || nombreAsesor || 'Equipo ACF');
+    setVendedorIdValido(esUUIDValido(prospecto.vendedor_id) ? prospecto.vendedor_id.trim() : null);
     setServicio(servicioIni);
     setPaquete(paqueteIni);
     setOrigen(prospecto.medio_contacto || 'Volante / Tarjeta');
@@ -160,7 +168,7 @@ export default function CompletarExpedienteModal({
     }
 
     const etapaActual = normalizarEtapaId(prospecto.estado);
-    setEtapaComercial(etapaActual === 'Nuevos' ? 'Contactados' : etapaActual);
+    setEtapaComercial(etapaActual === 'Nuevos' ? 'Primer_Contacto' : etapaActual);
     setResultadoAcercamiento('Contactado');
     setPrioridad(
       prospecto.prioridad && prospecto.prioridad !== 'Por determinar'
@@ -251,6 +259,19 @@ export default function CompletarExpedienteModal({
 
     setGuardando(true);
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      const uidSesion = session?.user?.id;
+      const vendedorIdFinal = esUUIDValido(vendedorIdValido)
+        ? vendedorIdValido
+        : esUUIDValido(prospecto.vendedor_id)
+        ? prospecto.vendedor_id.trim()
+        : esUUIDValido(uidSesion)
+        ? uidSesion
+        : null;
+
       const nombreTitularCompleto = `${nombresTitular.trim()} ${apellidosTitular.trim()}`.trim();
       const telefonoCompleto = `${lada} ${telefono.trim()}`.trim();
       const primerFamiliar = familiaresValidos[0];
@@ -270,31 +291,38 @@ export default function CompletarExpedienteModal({
       const estadoFinal =
         resultadoAcercamiento === 'No interesado' ? 'No_Interesado' : etapaComercial;
 
+      const payloadUpdate: Record<string, unknown> = {
+        nombre_cliente: nombreTitularCompleto,
+        telefono: telefonoCompleto,
+        nacionalidad: `${paisSolicitantes} (${primerFamiliar.estado})`,
+        titular_estado_eeuu: estadoUsa || null,
+        medio_contacto: origen,
+        tipo_tramite: servicio,
+        tipo_paquete: paquete,
+        tipo_modelo: tipoModelo,
+        objecion_principal: objecionPrincipal,
+        familiar_nombre: serializarFamiliaresTexto(familiaresValidos),
+        familiar_pais: primerFamiliar.pais,
+        familiar_estado: primerFamiliar.estado,
+        familiares_detalle: familiaresValidos,
+        expediente_completo: true,
+        estado: estadoFinal,
+        prioridad,
+        valor_potencial: valorPotencialTotal,
+        ultimo_contacto: ahoraISO,
+        proximo_seguimiento: proximoSeguimientoISO,
+        proxima_accion: proximaAccion,
+        canal_proximo_seguimiento: canalSeguimiento,
+        vendedor_nombre: asesorResponsable || nombreAsesor || 'Equipo ACF',
+      };
+
+      if (vendedorIdFinal) {
+        payloadUpdate.vendedor_id = vendedorIdFinal;
+      }
+
       const { error: errorUpdate } = await supabase
         .from('prospectos')
-        .update({
-          nombre_cliente: nombreTitularCompleto,
-          telefono: telefonoCompleto,
-          nacionalidad: `${paisSolicitantes} (${primerFamiliar.estado})`,
-          titular_estado_eeuu: estadoUsa || null,
-          medio_contacto: origen,
-          tipo_tramite: servicio,
-          tipo_paquete: paquete,
-          tipo_modelo: tipoModelo,
-          objecion_principal: objecionPrincipal,
-          familiar_nombre: serializarFamiliaresTexto(familiaresValidos),
-          familiar_pais: primerFamiliar.pais,
-          familiar_estado: primerFamiliar.estado,
-          familiares_detalle: familiaresValidos,
-          expediente_completo: true,
-          estado: estadoFinal,
-          prioridad,
-          valor_potencial: valorPotencialTotal,
-          ultimo_contacto: ahoraISO,
-          proximo_seguimiento: proximoSeguimientoISO,
-          proxima_accion: proximaAccion,
-          canal_proximo_seguimiento: canalSeguimiento,
-        })
+        .update(payloadUpdate)
         .eq('id', prospecto.id);
 
       if (errorUpdate) throw errorUpdate;
@@ -355,7 +383,10 @@ export default function CompletarExpedienteModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-5 bg-[#f8fafc]">
+        <form
+          onSubmit={handleSubmit}
+          className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-5 bg-[#f8fafc]"
+        >
           {mensajeError && (
             <div className="bg-red-50 border border-red-200 text-[#fa0101] rounded-xl px-4 py-3 text-xs sm:text-sm font-bold">
               {mensajeError}
@@ -432,8 +463,8 @@ export default function CompletarExpedienteModal({
                       onChange={(e) => setLada(e.target.value)}
                       className="border border-slate-300 rounded-lg px-2 py-1.5 font-bold text-[#00006a] bg-slate-50"
                     >
-                      <option value="+1">+1</option>
                       <option value="+52">+52</option>
+                      <option value="+1">+1</option>
                       <option value="+502">+502</option>
                     </select>
                     <input
