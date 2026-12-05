@@ -26,6 +26,15 @@ interface Props {
   onGuardado: () => void;
 }
 
+function esMenorDe55(edad?: string | null, paqueteFam?: string | null): boolean {
+  const edadNum = Number(edad);
+  if (edad && !Number.isNaN(edadNum) && edadNum > 0) {
+    return edadNum < 55;
+  }
+  const p = (paqueteFam || '').toLowerCase();
+  return p.includes('básico') || p.includes('basico') || p.includes('menor');
+}
+
 function separarNombreCompleto(nombreCompleto: string): { nombres: string; apellidos: string } {
   const limpio = (nombreCompleto || '').replace(/\s*\(Trae a [^)]+\)\s*/i, '').trim();
   const partes = limpio.split(/\s+/);
@@ -183,11 +192,45 @@ export default function CompletarExpedienteModal({
 
   if (!isOpen) return null;
 
-  const precioUnitarioActual = obtenerPrecioTarifa(servicio, paquete);
-  const solicitantesActivosCount = familiares.filter(
+  const familiaresActivosLista = familiares.filter(
     (f) => f.estado_contratacion !== 'No continúa'
-  ).length;
-  const totalEstimadoActual = solicitantesActivosCount * precioUnitarioActual;
+  );
+  const solicitantesActivosCount = familiaresActivosLista.length;
+  const totalEstimadoActual = familiaresActivosLista.reduce(
+    (acc, f) =>
+      acc +
+      (esMenorDe55(f.edad, f.paquete)
+        ? Math.max(0, Number(f.precio_usd) || 0)
+        : TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO),
+    0
+  );
+
+  const handleCambioPaqueteGlobal = (nuevoPaquete: string) => {
+    setPaquete(nuevoPaquete);
+    setFamiliares((prev) =>
+      prev.map((item) => {
+        const edadNum = Number(item.edad);
+        // Si ya tiene edad >= 55, mantiene tarifa fija de adulto ($2,200)
+        if (item.edad && !Number.isNaN(edadNum) && edadNum >= 55) {
+          return {
+            ...item,
+            paquete: 'Completo',
+            precio_usd: TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO,
+          };
+        }
+        return {
+          ...item,
+          paquete: nuevoPaquete,
+          precio_usd:
+            nuevoPaquete === 'Básico'
+              ? item.precio_usd === TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
+                ? TARIFAS_ACF.PRECIO_PAQUETE_BASICO
+                : item.precio_usd
+              : TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO,
+        };
+      })
+    );
+  };
 
   const actualizarFamiliar = <K extends keyof FamiliarDetalle>(
     indice: number,
@@ -198,10 +241,31 @@ export default function CompletarExpedienteModal({
       prev.map((item, idx) => {
         if (idx !== indice) return item;
         const actualizado: FamiliarDetalle = { ...item, [campo]: valor };
+
         if (campo === 'pais') {
           actualizado.estado =
             valor === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0];
         }
+
+        if (campo === 'edad') {
+          const edadStr = String(valor || '').trim();
+          const edadNum = Number(edadStr);
+          if (edadStr && !Number.isNaN(edadNum) && edadNum > 0) {
+            if (edadNum >= 55) {
+              actualizado.paquete = 'Completo';
+              actualizado.precio_usd = TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
+            } else {
+              actualizado.paquete = 'Básico';
+              if (
+                !actualizado.precio_usd ||
+                actualizado.precio_usd === TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
+              ) {
+                actualizado.precio_usd = TARIFAS_ACF.PRECIO_PAQUETE_BASICO;
+              }
+            }
+          }
+        }
+
         return actualizado;
       })
     );
@@ -237,15 +301,22 @@ export default function CompletarExpedienteModal({
     setMensajeError(null);
 
     const familiaresValidos = familiares
-      .map((f) => ({
-        ...f,
-        nombres: f.nombres.trim(),
-        apellidos: f.apellidos.trim(),
-        destino_eeuu: f.destino_eeuu || estadoUsa,
-        servicio,
-        paquete,
-        precio_usd: obtenerPrecioTarifa(servicio, paquete),
-      }))
+      .map((f) => {
+        const menor55 = esMenorDe55(f.edad, f.paquete);
+        const precioFinal = menor55
+          ? Math.max(0, Number(f.precio_usd) || 0)
+          : TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
+
+        return {
+          ...f,
+          nombres: f.nombres.trim(),
+          apellidos: f.apellidos.trim(),
+          destino_eeuu: f.destino_eeuu || estadoUsa,
+          servicio,
+          paquete: menor55 ? 'Básico' : 'Completo',
+          precio_usd: precioFinal,
+        };
+      })
       .filter((f) => f.nombres || f.apellidos);
 
     if (familiaresValidos.length === 0) {
@@ -277,7 +348,7 @@ export default function CompletarExpedienteModal({
         (f) => f.estado_contratacion !== 'No continúa'
       );
       const valorPotencialTotal = solicitantesActivos.reduce(
-        (acc, f) => acc + (Number(f.precio_usd) || TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO),
+        (acc, f) => acc + (Number(f.precio_usd) || 0),
         0
       );
 
@@ -554,15 +625,15 @@ export default function CompletarExpedienteModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
                   <label className="font-bold text-slate-700">
-                    Paquete <span className="text-[#fa0101]">*</span>
+                    Paquete base <span className="text-[#fa0101]">*</span>
                   </label>
                   <select
                     value={paquete}
-                    onChange={(e) => setPaquete(e.target.value)}
+                    onChange={(e) => handleCambioPaqueteGlobal(e.target.value)}
                     className="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:border-[#00006a]"
                   >
-                    <option value="Completo">Completo (Mayores de 55 años)</option>
-                    <option value="Básico">Básico (Menores de 55 años)</option>
+                    <option value="Completo">Completo · Adultos 55+ ($2,200 USD fijo)</option>
+                    <option value="Básico">Básico · Menores de 55 (Precio editable)</option>
                   </select>
                 </div>
 
@@ -619,11 +690,11 @@ export default function CompletarExpedienteModal({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-black text-[#00006a]">3. Familiares solicitantes</h3>
                 <span className="text-xs font-bold text-[#00006a] bg-white border border-blue-200 px-2.5 py-0.5 rounded-full">
-                  {servicio} · Paquete {paquete.toLowerCase()} · $
-                  {precioUnitarioActual.toLocaleString('en-US')} USD c/u
+                  55+ años: $2,200 USD · Menores de 55: precio editable
                 </span>
-                <span className="text-xs font-black text-white bg-[#00006a] px-2.5 py-0.5 rounded-full">
-                  Total ({solicitantesActivosCount}): ${totalEstimadoActual.toLocaleString('en-US')} USD
+                <span className="text-xs font-black text-white bg-[#00006a] px-2.5 py-0.5 rounded-full tabular-nums">
+                  Total ({solicitantesActivosCount}): ${totalEstimadoActual.toLocaleString('en-US')}{' '}
+                  USD
                 </span>
               </div>
               <button
@@ -636,243 +707,289 @@ export default function CompletarExpedienteModal({
             </div>
 
             <div className="p-4 space-y-4">
-              {familiares.map((fam, idx) => (
-                <div
-                  key={fam.id}
-                  className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
-                      Solicitante #{idx + 1}
-                    </span>
-                    {familiares.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => quitarFamiliar(idx)}
-                        className="text-xs font-bold text-slate-400 hover:text-[#fa0101] cursor-pointer"
-                      >
-                        Quitar
-                      </button>
-                    )}
-                  </div>
+              {familiares.map((fam, idx) => {
+                const esEditablePrecio = esMenorDe55(fam.edad, fam.paquete);
+                const precioVisible = esEditablePrecio
+                  ? fam.precio_usd
+                  : TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Parentesco
-                      </label>
-                      <select
-                        value={fam.parentesco}
-                        onChange={(e) => actualizarFamiliar(idx, 'parentesco', e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="Mamá">Mamá</option>
-                        <option value="Papá">Papá</option>
-                        <option value="Esposo/a">Esposo/a</option>
-                        <option value="Hijo/a">Hijo/a</option>
-                        <option value="Hermano/a">Hermano/a</option>
-                        <option value="Titular">Titular</option>
-                        <option value="Otro">Otro</option>
-                      </select>
+                return (
+                  <div
+                    key={fam.id}
+                    className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
+                          Solicitante #{idx + 1}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            esEditablePrecio
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-blue-50 text-[#00006a] border-blue-200'
+                          }`}
+                        >
+                          {esEditablePrecio
+                            ? 'Menor de 55 · Precio editable'
+                            : 'Adulto 55+ · Tarifa fija $2,200 USD'}
+                        </span>
+                      </div>
+                      {familiares.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => quitarFamiliar(idx)}
+                          className="text-xs font-bold text-slate-400 hover:text-[#fa0101] cursor-pointer"
+                        >
+                          Quitar
+                        </button>
+                      )}
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Nombre(s) *
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={fam.nombres}
-                        onChange={(e) => actualizarFamiliar(idx, 'nombres', e.target.value)}
-                        placeholder="Nombre(s)"
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-8 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Parentesco
+                        </label>
+                        <select
+                          value={fam.parentesco}
+                          onChange={(e) => actualizarFamiliar(idx, 'parentesco', e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="Mamá">Mamá</option>
+                          <option value="Papá">Papá</option>
+                          <option value="Esposo/a">Esposo/a</option>
+                          <option value="Hijo/a">Hijo/a</option>
+                          <option value="Hermano/a">Hermano/a</option>
+                          <option value="Titular">Titular</option>
+                          <option value="Otro">Otro</option>
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Apellidos *
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={fam.apellidos}
-                        onChange={(e) => actualizarFamiliar(idx, 'apellidos', e.target.value)}
-                        placeholder="Apellidos"
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Nombre(s) *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={fam.nombres}
+                          onChange={(e) => actualizarFamiliar(idx, 'nombres', e.target.value)}
+                          placeholder="Nombre(s)"
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        País de residencia
-                      </label>
-                      <select
-                        value={fam.pais}
-                        onChange={(e) =>
-                          actualizarFamiliar(idx, 'pais', e.target.value as 'México' | 'Guatemala')
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="México">México</option>
-                        <option value="Guatemala">Guatemala</option>
-                      </select>
-                    </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Apellidos *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={fam.apellidos}
+                          onChange={(e) => actualizarFamiliar(idx, 'apellidos', e.target.value)}
+                          placeholder="Apellidos"
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        {fam.pais === 'Guatemala' ? 'Departamento' : 'Estado / depto.'}
-                      </label>
-                      <select
-                        value={fam.estado}
-                        onChange={(e) => actualizarFamiliar(idx, 'estado', e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        {(fam.pais === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA : ESTADOS_MEXICO).map(
-                          (ubic) => (
-                            <option key={ubic} value={ubic}>
-                              {ubic}
-                            </option>
-                          )
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          País
+                        </label>
+                        <select
+                          value={fam.pais}
+                          onChange={(e) =>
+                            actualizarFamiliar(idx, 'pais', e.target.value as 'México' | 'Guatemala')
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="México">México</option>
+                          <option value="Guatemala">Guatemala</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {fam.pais === 'Guatemala' ? 'Departamento' : 'Estado / depto.'}
+                        </label>
+                        <select
+                          value={fam.estado}
+                          onChange={(e) => actualizarFamiliar(idx, 'estado', e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          {(fam.pais === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA : ESTADOS_MEXICO).map(
+                            (ubic) => (
+                              <option key={ubic} value={ubic}>
+                                {ubic}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Edad
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={110}
+                          value={fam.edad}
+                          onChange={(e) => actualizarFamiliar(idx, 'edad', e.target.value)}
+                          placeholder="Ej. 45"
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs font-bold text-[#00006a]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Precio (USD)
+                        </label>
+                        {esEditablePrecio ? (
+                          <input
+                            type="number"
+                            min={0}
+                            step={50}
+                            value={precioVisible}
+                            onChange={(e) =>
+                              actualizarFamiliar(
+                                idx,
+                                'precio_usd',
+                                Math.max(0, Number(e.target.value) || 0)
+                              )
+                            }
+                            className="w-full border border-amber-400 bg-amber-50/40 rounded-lg px-2 py-1.5 text-xs font-black text-[#00006a] tabular-nums focus:outline-none focus:border-[#00006a]"
+                          />
+                        ) : (
+                          <div className="w-full border border-slate-200 bg-slate-100 rounded-lg px-2 py-1.5 text-xs font-black text-[#00006a] tabular-nums">
+                            $2,200
+                          </div>
                         )}
-                      </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Destino en EE. UU.
+                        </label>
+                        <select
+                          value={fam.destino_eeuu || estadoUsa}
+                          onChange={(e) => actualizarFamiliar(idx, 'destino_eeuu', e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="">Seleccionar</option>
+                          {ESTADOS_EEUU.map((est) => (
+                            <option key={est} value={est}>
+                              {est}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Edad
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={110}
-                        value={fam.edad}
-                        onChange={(e) => actualizarFamiliar(idx, 'edad', e.target.value)}
-                        placeholder="Ej. 65"
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          ¿Ha solicitado visa antes?
+                        </label>
+                        <select
+                          value={fam.solicito_visa_antes}
+                          onChange={(e) =>
+                            actualizarFamiliar(idx, 'solicito_visa_antes', e.target.value)
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="Por confirmar">Por confirmar</option>
+                          <option value="Sí">Sí</option>
+                          <option value="No">No</option>
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Destino en EE. UU.
-                      </label>
-                      <select
-                        value={fam.destino_eeuu || estadoUsa}
-                        onChange={(e) => actualizarFamiliar(idx, 'destino_eeuu', e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="">Seleccionar</option>
-                        {ESTADOS_EEUU.map((est) => (
-                          <option key={est} value={est}>
-                            {est}
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          ¿Cuenta con pasaporte?
+                        </label>
+                        <select
+                          value={fam.cuenta_pasaporte}
+                          onChange={(e) =>
+                            actualizarFamiliar(idx, 'cuenta_pasaporte', e.target.value)
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="Por confirmar">Por confirmar</option>
+                          <option value="Sí">Sí</option>
+                          <option value="No">No</option>
+                          <option value="Vencido">Vencido</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          ¿Ha estado en EE. UU.?
+                        </label>
+                        <select
+                          value={fam.estado_en_eeuu_antes}
+                          onChange={(e) =>
+                            actualizarFamiliar(idx, 'estado_en_eeuu_antes', e.target.value)
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="Por confirmar">Por confirmar</option>
+                          <option value="Sí">Sí</option>
+                          <option value="No">No</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Acompañamiento especial
+                        </label>
+                        <select
+                          value={fam.acompanamiento_especial}
+                          onChange={(e) =>
+                            actualizarFamiliar(idx, 'acompanamiento_especial', e.target.value)
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
+                        >
+                          <option value="Por confirmar">Por confirmar</option>
+                          <option value="No requerido">No requerido</option>
+                          <option value="Apoyo para lectura">Apoyo para lectura</option>
+                          <option value="Movilidad / Silla de ruedas">
+                            Movilidad / Silla de ruedas
                           </option>
-                        ))}
-                      </select>
+                          <option value="Apoyo auditivo / Traductor">
+                            Apoyo auditivo / Traductor
+                          </option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Estado de contratación
+                        </label>
+                        <select
+                          value={fam.estado_contratacion}
+                          onChange={(e) =>
+                            actualizarFamiliar(
+                              idx,
+                              'estado_contratacion',
+                              e.target.value as FamiliarDetalle['estado_contratacion']
+                            )
+                          }
+                          className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs font-bold text-[#00006a]"
+                        >
+                          <option value="Pendiente">Pendiente</option>
+                          <option value="Interesado">Interesado</option>
+                          <option value="Contratado">Contratado</option>
+                          <option value="No continúa">No continúa</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        ¿Ha solicitado visa antes?
-                      </label>
-                      <select
-                        value={fam.solicito_visa_antes}
-                        onChange={(e) =>
-                          actualizarFamiliar(idx, 'solicito_visa_antes', e.target.value)
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="Por confirmar">Por confirmar</option>
-                        <option value="Sí">Sí</option>
-                        <option value="No">No</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        ¿Cuenta con pasaporte?
-                      </label>
-                      <select
-                        value={fam.cuenta_pasaporte}
-                        onChange={(e) =>
-                          actualizarFamiliar(idx, 'cuenta_pasaporte', e.target.value)
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="Por confirmar">Por confirmar</option>
-                        <option value="Sí">Sí</option>
-                        <option value="No">No</option>
-                        <option value="Vencido">Vencido</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        ¿Ha estado en EE. UU.?
-                      </label>
-                      <select
-                        value={fam.estado_en_eeuu_antes}
-                        onChange={(e) =>
-                          actualizarFamiliar(idx, 'estado_en_eeuu_antes', e.target.value)
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="Por confirmar">Por confirmar</option>
-                        <option value="Sí">Sí</option>
-                        <option value="No">No</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Acompañamiento especial
-                      </label>
-                      <select
-                        value={fam.acompanamiento_especial}
-                        onChange={(e) =>
-                          actualizarFamiliar(idx, 'acompanamiento_especial', e.target.value)
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="Por confirmar">Por confirmar</option>
-                        <option value="No requerido">No requerido</option>
-                        <option value="Apoyo para lectura">Apoyo para lectura</option>
-                        <option value="Movilidad / Silla de ruedas">
-                          Movilidad / Silla de ruedas
-                        </option>
-                        <option value="Apoyo auditivo / Traductor">
-                          Apoyo auditivo / Traductor
-                        </option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Estado de contratación
-                      </label>
-                      <select
-                        value={fam.estado_contratacion}
-                        onChange={(e) =>
-                          actualizarFamiliar(
-                            idx,
-                            'estado_contratacion',
-                            e.target.value as FamiliarDetalle['estado_contratacion']
-                          )
-                        }
-                        className="w-full border border-slate-300 bg-white rounded-lg px-2 py-1.5 text-xs font-bold text-[#00006a]"
-                      >
-                        <option value="Pendiente">Pendiente</option>
-                        <option value="Interesado">Interesado</option>
-                        <option value="Contratado">Contratado</option>
-                        <option value="No continúa">No continúa</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

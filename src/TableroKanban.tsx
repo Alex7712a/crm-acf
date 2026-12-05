@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type DragEvent, type MouseEvent } from 'react';
 import { supabase } from './supabase';
 import NuevoProspectoModal from './NuevoProspectoModal';
 import DetalleProspecto from './DetalleProspecto';
@@ -331,6 +331,11 @@ export default function TableroKanban({
     prospectoInicial || null
   );
 
+  // Estados para Drag & Drop en la vista Seguimiento
+  const [arrastrandoId, setArrastrandoId] = useState<string | null>(null);
+  const [columnaDestino, setColumnaDestino] = useState<string | null>(null);
+  const [actualizandoEtapaId, setActualizandoEtapaId] = useState<string | null>(null);
+
   const [esAdminDetectado, setEsAdminDetectado] = useState<boolean>(esAdminProp ?? false);
   const [usuarioActualId, setUsuarioActualId] = useState<string | null>(null);
 
@@ -470,6 +475,142 @@ export default function TableroKanban({
   const obtenerEtapaEfectivaId = (p: ProspectoCRM): string => {
     if (esClienteContratado(p)) return 'Primer_Pago';
     return normalizarEtapaId(p.estado);
+  };
+
+  /* ==================== HANDLERS DRAG & DROP KANBAN ==================== */
+
+  const handleDragStartTarjeta = (e: DragEvent<HTMLDivElement>, p: ProspectoCRM) => {
+    if (!esAdmin && esClienteContratado(p)) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData('text/plain', p.id);
+    e.dataTransfer.effectAllowed = 'move';
+    setArrastrandoId(p.id);
+  };
+
+  const handleDragEndTarjeta = () => {
+    setArrastrandoId(null);
+    setColumnaDestino(null);
+  };
+
+  const handleDragOverColumna = (e: DragEvent<HTMLDivElement>, columnaId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (columnaDestino !== columnaId) {
+      setColumnaDestino(columnaId);
+    }
+  };
+
+  const handleDropEnColumna = async (e: DragEvent<HTMLDivElement>, nuevaEtapaId: string) => {
+    e.preventDefault();
+    const idProspecto = e.dataTransfer.getData('text/plain') || arrastrandoId;
+    setArrastrandoId(null);
+    setColumnaDestino(null);
+
+    if (!idProspecto) return;
+    const prospectoObj = prospectos.find((item) => item.id === idProspecto);
+    if (!prospectoObj) return;
+
+    const etapaActual = obtenerEtapaEfectivaId(prospectoObj);
+    if (etapaActual === nuevaEtapaId) return;
+
+    if (!esAdmin && esClienteContratado(prospectoObj)) {
+      setMensajeSistema({
+        tipo: 'error',
+        texto: 'Solo un administrador puede cambiar de etapa un cliente con venta concretada.',
+      });
+      return;
+    }
+
+    // Si un admin intenta sacar de "Venta concretada" a un cliente que ya tiene dinero registrado
+    if (
+      etapaActual === 'Primer_Pago' &&
+      nuevaEtapaId !== 'Primer_Pago' &&
+      (Number(prospectoObj.pagos_confirmados) || 0) > 0
+    ) {
+      setMensajeSistema({
+        tipo: 'error',
+        texto: `${limpiarNombreVisible(
+          prospectoObj.nombre_cliente
+        )} ya tiene pagos confirmados registrados. Ajusta sus pagos en el expediente antes de regresarlo de etapa.`,
+      });
+      return;
+    }
+
+    const esVentaConcretada = nuevaEtapaId === 'Primer_Pago';
+    const resumenPago = obtenerResumenPago(prospectoObj);
+    const pagoInicialAuto =
+      esVentaConcretada &&
+      (Number(prospectoObj.pagos_confirmados) || 0) === 0 &&
+      resumenPago.apartado > 0
+        ? resumenPago.apartado
+        : prospectoObj.pagos_confirmados;
+
+    const payloadUpdate: Record<string, unknown> = { estado: nuevaEtapaId };
+    if (esVentaConcretada) {
+      payloadUpdate.estatus_pago = 'Abono_Inicial';
+      payloadUpdate.estado_contratacion = 'Pago inicial confirmado';
+      if (pagoInicialAuto !== prospectoObj.pagos_confirmados) {
+        payloadUpdate.pagos_confirmados = pagoInicialAuto;
+      }
+    } else if (etapaActual === 'Primer_Pago') {
+      payloadUpdate.estatus_pago = 'Pendiente';
+      payloadUpdate.estado_contratacion = 'Pendiente de contratación';
+    }
+
+    const copiaAnterior = prospectos;
+    setActualizandoEtapaId(prospectoObj.id);
+    setMensajeSistema(null);
+
+    // Actualización optimista inmediata para que se sienta fluido
+    setProspectos((prev) =>
+      prev.map((item) =>
+        item.id === prospectoObj.id
+          ? {
+              ...item,
+              estado: nuevaEtapaId,
+              estatus_pago: esVentaConcretada
+                ? 'Abono_Inicial'
+                : etapaActual === 'Primer_Pago'
+                ? 'Pendiente'
+                : item.estatus_pago,
+              estado_contratacion: esVentaConcretada
+                ? 'Pago inicial confirmado'
+                : etapaActual === 'Primer_Pago'
+                ? 'Pendiente de contratación'
+                : item.estado_contratacion,
+              pagos_confirmados: pagoInicialAuto,
+            }
+          : item
+      )
+    );
+
+    try {
+      const { error } = await supabase
+        .from('prospectos')
+        .update(payloadUpdate)
+        .eq('id', prospectoObj.id);
+
+      if (error) throw error;
+
+      const configNueva = obtenerConfigEtapa(nuevaEtapaId);
+      setMensajeSistema({
+        tipo: 'exito',
+        texto: `${limpiarNombreVisible(prospectoObj.nombre_cliente)} movido a "${
+          configNueva.titulo
+        }".`,
+      });
+    } catch (error) {
+      console.error('Error moviendo prospecto de etapa:', error);
+      setProspectos(copiaAnterior);
+      setMensajeSistema({
+        tipo: 'error',
+        texto: 'No se pudo actualizar la etapa en Supabase. Intenta de nuevo.',
+      });
+    } finally {
+      setActualizandoEtapaId(null);
+    }
   };
 
   const eliminarProspecto = async (e: MouseEvent, id: string, nombre: string) => {
@@ -1392,10 +1533,20 @@ export default function TableroKanban({
           ))}
 
         {/* ============================================================
-            VISTA 2: SEGUIMIENTO (EMBUDO DE 6 ETAPAS OFICIALES)
+            VISTA 2: SEGUIMIENTO (EMBUDO DE 6 ETAPAS CON DRAG & DROP)
             ============================================================ */}
         {modoVisual === 'seguimiento' && (
           <div className="space-y-3">
+            <div className="hidden lg:flex items-center justify-between text-xs text-slate-500 px-1">
+              <span>
+                Arrastra y suelta las tarjetas entre columnas para actualizar su etapa comercial
+                automáticamente.
+              </span>
+              {actualizandoEtapaId && (
+                <span className="font-bold text-[#00006a]">Guardando cambio de etapa...</span>
+              )}
+            </div>
+
             <div className="flex lg:hidden gap-2 overflow-x-auto pb-1">
               <button
                 type="button"
@@ -1435,15 +1586,27 @@ export default function TableroKanban({
                 const tarjetas = prospectosFiltrados.filter(
                   (p) => obtenerEtapaEfectivaId(p) === columna.id
                 );
+                const esDestinoActivo = columnaDestino === columna.id && Boolean(arrastrandoId);
 
                 return (
                   <div
                     key={columna.id}
+                    onDragOver={(e) => handleDragOverColumna(e, columna.id)}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setColumnaDestino((prev) => (prev === columna.id ? null : prev));
+                      }
+                    }}
+                    onDrop={(e) => void handleDropEnColumna(e, columna.id)}
                     className={`${
                       ocultoEnMovil ? 'hidden lg:flex' : 'flex'
-                    } bg-slate-50 rounded-2xl p-3 border border-slate-200 border-t-4 ${
+                    } rounded-2xl p-3 border border-t-4 transition-all ${
                       columna.bordeColumna
                     } flex-col snap-center ${
+                      esDestinoActivo
+                        ? 'bg-blue-50/90 border-[#00006a] ring-2 ring-[#00006a]/25'
+                        : 'bg-slate-50 border-slate-200'
+                    } ${
                       etapaMovil === columna.id
                         ? 'w-full min-w-full lg:min-w-[240px] lg:w-auto lg:flex-1'
                         : 'min-w-[84vw] sm:min-w-[270px] lg:min-w-[225px] lg:flex-1'
@@ -1460,8 +1623,14 @@ export default function TableroKanban({
 
                     <div className="flex flex-col gap-3 flex-1 overflow-y-auto pr-0.5">
                       {tarjetas.length === 0 ? (
-                        <div className="flex-1 min-h-[120px] border-2 border-dashed border-slate-200 rounded-xl flex items-center justify-center text-slate-400 text-xs bg-white/50">
-                          Sin prospectos
+                        <div
+                          className={`flex-1 min-h-[120px] border-2 border-dashed rounded-xl flex items-center justify-center text-xs font-semibold transition-colors ${
+                            esDestinoActivo
+                              ? 'border-[#00006a] text-[#00006a] bg-white/80'
+                              : 'border-slate-200 text-slate-400 bg-white/50'
+                          }`}
+                        >
+                          {esDestinoActivo ? 'Soltar aquí' : 'Sin prospectos'}
                         </div>
                       ) : (
                         tarjetas.map((p) => {
@@ -1480,12 +1649,30 @@ export default function TableroKanban({
                             p.nacionalidad
                           );
                           const linkTel = generarEnlaceLlamada(p.telefono);
+                          const puedeArrastrar = esAdmin || !esClienteContratado(p);
+                          const estaArrastrando = arrastrandoId === p.id;
 
                           return (
                             <div
                               key={p.id}
+                              draggable={puedeArrastrar}
+                              onDragStart={(e) => handleDragStartTarjeta(e, p)}
+                              onDragEnd={handleDragEndTarjeta}
                               onClick={() => setProspectoSeleccionado(p)}
-                              className="bg-white p-3.5 rounded-xl border border-slate-200 hover:border-[#00006a]/60 hover:shadow-sm transition-all cursor-pointer group space-y-2.5"
+                              title={
+                                puedeArrastrar
+                                  ? 'Arrastra para mover de etapa o haz clic para abrir'
+                                  : 'Cliente contratado (solo administrador puede mover)'
+                              }
+                              className={`bg-white p-3.5 rounded-xl border border-slate-200 hover:border-[#00006a]/60 hover:shadow-sm transition-all group space-y-2.5 select-none ${
+                                puedeArrastrar
+                                  ? 'cursor-grab active:cursor-grabbing'
+                                  : 'cursor-pointer'
+                              } ${
+                                estaArrastrando
+                                  ? 'opacity-45 scale-[0.98] ring-2 ring-[#00006a]/30'
+                                  : ''
+                              }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <span className="inline-flex items-center gap-1 bg-[#00006a]/[0.07] text-[#00006a] px-2 py-0.5 rounded-md text-[10px] font-bold truncate max-w-[130px]">
