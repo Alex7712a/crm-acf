@@ -4,6 +4,7 @@ import TableroKanban from './TableroKanban';
 import AgendaRecordatorios from './AgendaRecordatorios';
 import HistorialExcel from './HistorialExcel';
 import DashboardIndicadores from './DashboardIndicadores';
+import type { ProspectoCRM } from './tiposCRM';
 
 interface DashboardProps {
   session: any;
@@ -26,6 +27,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const [vistaActiva, setVistaActiva] = useState<Vista>('kanban');
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
   const [nombreUsuario, setNombreUsuario] = useState<string>('');
+  const [prospectoDesdeAgenda, setProspectoDesdeAgenda] = useState<ProspectoCRM | null>(null);
 
   const [isAjustesOpen, setIsAjustesOpen] = useState(false);
   const [usuarios, setUsuarios] = useState<PerfilUsuario[]>([]);
@@ -146,12 +148,14 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const itemsNavegacion: {
     id: Vista;
     label: string;
+    shortLabel: string;
     activeClass: string;
     icon: ReactNode;
   }[] = [
     {
       id: 'kanban',
       label: 'Prospectos y Ventas',
+      shortLabel: 'Prospectos',
       activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -164,6 +168,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'agenda',
       label: 'Agenda y Recordatorios',
+      shortLabel: 'Agenda',
       activeClass: 'bg-[#fa0101] text-white shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -175,6 +180,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'indicadores',
       label: 'Dashboard',
+      shortLabel: 'Dashboard',
       activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -185,6 +191,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
     {
       id: 'excel',
       label: 'Base Histórica',
+      shortLabel: 'Histórico',
       activeClass: 'bg-white text-[#00006a] shadow-sm',
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -202,57 +209,68 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] flex flex-col overflow-x-hidden">
-      <header className="sticky top-0 z-40 bg-[#00006a] text-white shadow-md border-b border-white/10">
-        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Izquierda: Logo + Marca */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white rounded-full overflow-hidden border-2 border-white shadow-sm shrink-0">
-              <img src="/Feliz_ACF.jpeg" alt="Logo ACF" className="w-full h-full object-cover" />
+      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#000060] via-[#00006a] to-[#000060] text-white shadow-md border-b border-white/10">
+        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          {/* Izquierda: Logo oficial ACF + Marca */}
+          <button
+            type="button"
+            onClick={() => cambiarVista('kanban')}
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group cursor-pointer shrink-0"
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-white rounded-full overflow-hidden border-2 border-white ring-2 ring-white/25 shadow-md shrink-0 flex items-center justify-center p-0.5 transition-transform duration-200 group-hover:scale-105">
+              <img
+                src="/LOGO_ACF1.jpg"
+                alt="Logo Amor Cruzando Fronteras"
+                className="w-full h-full object-contain rounded-full"
+              />
             </div>
             <div className="leading-tight min-w-0">
               <h1 className="text-base sm:text-lg font-black tracking-wide flex items-center gap-1">
                 <span>CRM</span>
                 <span className="text-[#fa0101]">ACF</span>
               </h1>
-              <p className="text-[11px] text-blue-200/80 hidden sm:block truncate">
+              <p className="text-[11px] text-blue-200/85 hidden sm:block truncate">
                 Amor Cruzando Fronteras
               </p>
               <p className="text-[11px] text-blue-200 sm:hidden truncate">
                 {vistaActualObj?.label}
               </p>
             </div>
-          </div>
+          </button>
 
-          {/* Centro: Navegación Desktop */}
-          <nav className="hidden xl:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10">
+          {/* Centro: Navegación Laptop y Desktop */}
+          <nav className="hidden lg:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10">
             {itemsNavegacion.map((item) => {
               const activo = vistaActiva === item.id;
               return (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => cambiarVista(item.id)}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 xl:gap-2 px-2.5 xl:px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     activo
                       ? item.activeClass
                       : 'text-blue-100 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
+                  <span className="xl:hidden">{item.shortLabel}</span>
                 </button>
               );
             })}
           </nav>
 
-          {/* Derecha: Nombre de usuario + Ajustes + Salir (Desktop) */}
-          <div className="hidden xl:flex items-center gap-3">
+          {/* Derecha: Ajustes + Perfil + Salir (Laptop y Desktop) */}
+          <div className="hidden lg:flex items-center gap-2.5 xl:gap-3 shrink-0">
             {userRole === 'admin' && (
               <button
+                type="button"
                 onClick={abrirAjustes}
                 title="Equipo y Ajustes"
-                className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-lg text-xs font-bold border border-white/15 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-2.5 xl:px-3 py-2 rounded-lg text-xs font-bold border border-white/15 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -260,15 +278,16 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   />
                   <circle cx="12" cy="12" r="3" />
                 </svg>
-                <span>Equipo y Ajustes</span>
+                <span className="hidden xl:inline">Equipo y Ajustes</span>
+                <span className="xl:hidden">Ajustes</span>
               </button>
             )}
 
             <div
-              className="flex flex-col text-right border-l border-white/15 pl-3"
+              className="flex flex-col text-right border-l border-white/15 pl-2.5 xl:pl-3"
               title={session?.user?.email || ''}
             >
-              <span className="text-xs font-bold text-white max-w-[190px] truncate">
+              <span className="text-xs font-bold text-white max-w-[135px] xl:max-w-[190px] truncate">
                 {nombreMostrar}
               </span>
               <span
@@ -281,10 +300,11 @@ function Dashboard({ session, userRole }: DashboardProps) {
             </div>
 
             <button
+              type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-3 xl:px-3.5 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm cursor-pointer whitespace-nowrap"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -296,9 +316,10 @@ function Dashboard({ session, userRole }: DashboardProps) {
           </div>
 
           {/* Botones Móvil y Tablet */}
-          <div className="flex xl:hidden items-center gap-2">
+          <div className="flex lg:hidden items-center gap-2 shrink-0">
             {userRole === 'admin' && (
               <button
+                type="button"
                 onClick={abrirAjustes}
                 aria-label="Equipo y Ajustes"
                 className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
@@ -315,6 +336,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
             )}
 
             <button
+              type="button"
               onClick={() => setMenuMovilAbierto((prev) => !prev)}
               aria-label="Abrir menú de navegación"
               aria-expanded={menuMovilAbierto}
@@ -335,7 +357,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
         {/* Menú desplegable móvil */}
         {menuMovilAbierto && (
-          <div className="xl:hidden bg-[#000055] border-t border-white/10 px-4 pt-3 pb-4 shadow-xl space-y-3">
+          <div className="lg:hidden bg-[#000055] border-t border-white/10 px-3.5 sm:px-6 pt-3 pb-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2 bg-white/10 rounded-xl px-3.5 py-2.5 border border-white/10">
               <div className="min-w-0">
                 <p className="text-sm font-black text-white truncate">{nombreMostrar}</p>
@@ -358,6 +380,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 return (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => cambiarVista(item.id)}
                     className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${
                       activo ? item.activeClass : 'text-blue-100 hover:bg-white/10'
@@ -376,6 +399,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
             <div className="pt-2 border-t border-white/10 flex gap-2">
               {userRole === 'admin' && (
                 <button
+                  type="button"
                   onClick={abrirAjustes}
                   className="flex-1 flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white py-2.5 rounded-xl text-xs font-bold border border-white/15 cursor-pointer"
                 >
@@ -383,6 +407,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleLogout}
                 className="flex-1 flex items-center justify-center gap-2 bg-[#fa0101] hover:bg-red-700 text-white py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer"
               >
@@ -396,21 +421,31 @@ function Dashboard({ session, userRole }: DashboardProps) {
       {menuMovilAbierto && (
         <div
           onClick={() => setMenuMovilAbierto(false)}
-          className="fixed inset-0 top-16 bg-slate-900/40 z-30 xl:hidden"
+          className="fixed inset-0 top-16 bg-slate-900/40 z-30 lg:hidden"
         />
       )}
 
       <main className="flex-1 flex flex-col">
         <div className="flex-1">
-          {vistaActiva === 'kanban' && <TableroKanban nombreAsesor={nombreMostrar} />}
+          {vistaActiva === 'kanban' && (
+            <TableroKanban
+              nombreAsesor={nombreMostrar}
+              esAdminProp={userRole ? userRole === 'admin' : undefined}
+              prospectoInicial={prospectoDesdeAgenda}
+              onLimpiarProspectoInicial={() => setProspectoDesdeAgenda(null)}
+            />
+          )}
           {vistaActiva === 'agenda' && (
             <AgendaRecordatorios
-              onAbrirProspecto={() => {
+              onAbrirProspecto={(prospecto) => {
+                setProspectoDesdeAgenda(prospecto);
                 setVistaActiva('kanban');
               }}
             />
           )}
-          {vistaActiva === 'indicadores' && <DashboardIndicadores />}
+          {vistaActiva === 'indicadores' && (
+            <DashboardIndicadores onIrAgenda={() => setVistaActiva('agenda')} />
+          )}
           {vistaActiva === 'excel' && (
             <HistorialExcel onVolver={() => setVistaActiva('kanban')} />
           )}
@@ -429,6 +464,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAjustesOpen(false)}
                 className="text-blue-200 hover:text-white text-xl font-bold px-2 cursor-pointer"
               >
@@ -448,6 +484,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                       <p className="text-base font-black text-[#00006a] tracking-widest">ACF2026</p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => copiarCodigo('ACF2026')}
                       className="bg-white text-[#00006a] border border-[#00006a]/25 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#00006a]/10 cursor-pointer"
                     >
@@ -463,6 +500,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                       </p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => copiarCodigo('ACFADMIN2026')}
                       className="bg-white text-[#fa0101] border border-red-200 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-100 cursor-pointer"
                     >
@@ -478,6 +516,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                     Integrantes Registrados ({usuarios.length})
                   </h3>
                   <button
+                    type="button"
                     onClick={() => void cargarUsuarios()}
                     className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
                   >
@@ -545,6 +584,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                             </span>
 
                             <button
+                              type="button"
                               disabled={esMiCuenta || actualizandoId === u.id}
                               onClick={() => void cambiarRolUsuario(u.id, u.rol)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
@@ -570,6 +610,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
             <div className="px-5 sm:px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
               <button
+                type="button"
                 onClick={() => setIsAjustesOpen(false)}
                 className="bg-[#00006a] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-[#00004d] transition-colors cursor-pointer"
               >
