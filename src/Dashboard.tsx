@@ -17,6 +17,7 @@ interface DashboardProps {
 interface PerfilUsuario {
   id: string;
   rol: string;
+  activo?: boolean | null;
   nombre_completo?: string;
   nombre?: string;
   email?: string;
@@ -45,6 +46,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const [usuarios, setUsuarios] = useState<PerfilUsuario[]>([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
+  const [actualizandoEstadoId, setActualizandoEstadoId] = useState<string | null>(null);
   const [errorAjustes, setErrorAjustes] = useState<string | null>(null);
   const [codigoCopiado, setCodigoCopiado] = useState<string | null>(null);
 
@@ -153,11 +155,69 @@ function Dashboard({ session, userRole }: DashboardProps) {
     }
   };
 
+  const cambiarEstadoUsuario = async (
+    usuarioId: string,
+    activoActual: boolean,
+    nombrePersona: string
+  ) => {
+    if (userRole !== 'admin' || usuarioId === session?.user?.id) return;
+
+    const nuevoEstado = !activoActual;
+    const mensajeConfirmacion = nuevoEstado
+      ? `¿Deseas reactivar el acceso de ${nombrePersona} al CRM?`
+      : `¿Deseas inhabilitar a ${nombrePersona}? Ya no podrá ingresar al sistema, pero se conservará su historial de prospectos y ventas.`;
+
+    if (!window.confirm(mensajeConfirmacion)) return;
+
+    try {
+      setActualizandoEstadoId(usuarioId);
+      setErrorAjustes(null);
+
+      const { data, error } = await supabase
+        .from('perfiles')
+        .update({ activo: nuevoEstado })
+        .eq('id', usuarioId)
+        .select();
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        setErrorAjustes(
+          'Supabase bloqueó la actualización por políticas RLS. Verifica el permiso de actualización para administradores.'
+        );
+        return;
+      }
+
+      setUsuarios((prev) =>
+        prev.map((u) => (u.id === usuarioId ? { ...u, activo: nuevoEstado } : u))
+      );
+    } catch (error) {
+      console.error('Error al actualizar estado del usuario:', error);
+      setErrorAjustes(
+        'No se pudo cambiar el estado del usuario. Verifica que la columna "activo" exista en la tabla perfiles.'
+      );
+    } finally {
+      setActualizandoEstadoId(null);
+    }
+  };
+
   const copiarCodigo = (codigo: string) => {
     void navigator.clipboard.writeText(codigo);
     setCodigoCopiado(codigo);
     setTimeout(() => setCodigoCopiado(null), 2000);
   };
+
+  const usuariosOrdenados = [...usuarios].sort((a, b) => {
+    const activoA = a.activo !== false ? 1 : 0;
+    const activoB = b.activo !== false ? 1 : 0;
+    if (activoA !== activoB) return activoB - activoA;
+    const nombreA = (a.nombre_completo || a.nombre || '').toLowerCase();
+    const nombreB = (b.nombre_completo || b.nombre || '').toLowerCase();
+    return nombreA.localeCompare(nombreB);
+  });
+
+  const totalActivos = usuarios.filter((u) => u.activo !== false).length;
+  const totalInhabilitados = usuarios.length - totalActivos;
 
   const itemsNavegacion: {
     id: Vista;
@@ -483,15 +543,15 @@ function Dashboard({ session, userRole }: DashboardProps) {
         </div>
       </main>
 
-      {/* Modal de Equipo y Ajustes */}
-      {isAjustesOpen && (
+      {/* Modal de Equipo y Ajustes (Solo Administradores) */}
+      {userRole === 'admin' && isAjustesOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200">
             <div className="bg-[#00006a] text-white px-5 sm:px-6 py-4 flex justify-between items-center">
               <div>
                 <h2 className="text-base sm:text-lg font-black">Equipo y Ajustes del Sistema</h2>
                 <p className="text-xs text-blue-200">
-                  Gestión de integrantes, roles y claves de acceso ACF
+                  Gestión de integrantes, roles, acceso y claves ACF
                 </p>
               </div>
               <button
@@ -554,10 +614,20 @@ function Dashboard({ session, userRole }: DashboardProps) {
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-3">
-                  <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider">
-                    Integrantes Registrados ({usuarios.length})
-                  </h3>
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider">
+                      Integrantes Registrados ({usuarios.length})
+                    </h3>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {totalActivos} activos
+                    </span>
+                    {totalInhabilitados > 0 && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                        {totalInhabilitados} inhabilitado{totalInhabilitados === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => void cargarUsuarios()}
@@ -577,14 +647,15 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   <div className="flex justify-center py-8">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#00006a]"></div>
                   </div>
-                ) : usuarios.length === 0 ? (
+                ) : usuariosOrdenados.length === 0 ? (
                   <p className="text-sm text-slate-400 text-center py-6 border border-dashed border-slate-200 rounded-xl">
                     No se encontraron integrantes registrados.
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                    {usuarios.map((u) => {
+                    {usuariosOrdenados.map((u) => {
                       const esMiCuenta = u.id === session?.user?.id;
+                      const estaActivo = u.activo !== false;
                       const nombreLista = u.nombre_completo || u.nombre || 'Usuario ACF';
                       const correoMostrar =
                         u.email ||
@@ -594,18 +665,37 @@ function Dashboard({ session, userRole }: DashboardProps) {
                       return (
                         <div
                           key={u.id}
-                          className="p-3.5 bg-white flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 hover:bg-slate-50"
+                          className={`p-3.5 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 transition-colors ${
+                            estaActivo ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/90 opacity-75'
+                          }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-[#00006a]/10 text-[#00006a] font-black text-xs flex items-center justify-center shrink-0">
-                              {nombreLista.slice(0, 2).toUpperCase()}
+                            <div
+                              className={`w-9 h-9 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
+                                estaActivo
+                                  ? 'bg-[#00006a]/10 text-[#00006a]'
+                                  : 'bg-slate-200 text-slate-500'
+                              }`}
+                            >
+                              {obtenerIniciales(nombreLista)}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                                <span className="truncate">{nombreLista}</span>
+                              <p className="text-sm font-bold text-slate-800 flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`truncate ${
+                                    !estaActivo ? 'line-through text-slate-500' : ''
+                                  }`}
+                                >
+                                  {nombreLista}
+                                </span>
                                 {esMiCuenta && (
                                   <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold shrink-0">
                                     Tú
+                                  </span>
+                                )}
+                                {!estaActivo && (
+                                  <span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-bold shrink-0">
+                                    Inhabilitado
                                   </span>
                                 )}
                               </p>
@@ -615,7 +705,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between sm:justify-end gap-2.5">
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                             <span
                               className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                                 u.rol === 'admin'
@@ -628,10 +718,10 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
                             <button
                               type="button"
-                              disabled={esMiCuenta || actualizandoId === u.id}
+                              disabled={esMiCuenta || !estaActivo || actualizandoId === u.id}
                               onClick={() => void cambiarRolUsuario(u.id, u.rol)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                                esMiCuenta
+                                esMiCuenta || !estaActivo
                                   ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
                                   : 'bg-white text-slate-700 border-slate-300 hover:bg-[#00006a] hover:text-white hover:border-[#00006a] cursor-pointer'
                               }`}
@@ -641,6 +731,27 @@ function Dashboard({ session, userRole }: DashboardProps) {
                                 : u.rol === 'admin'
                                 ? 'Cambiar a Vendedor'
                                 : 'Hacer Admin'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={esMiCuenta || actualizandoEstadoId === u.id}
+                              onClick={() =>
+                                void cambiarEstadoUsuario(u.id, estaActivo, nombreLista)
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                esMiCuenta
+                                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                  : estaActivo
+                                  ? 'bg-white text-[#fa0101] border-red-200 hover:bg-[#fa0101] hover:text-white hover:border-[#fa0101] cursor-pointer'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 cursor-pointer'
+                              }`}
+                            >
+                              {actualizandoEstadoId === u.id
+                                ? 'Guardando...'
+                                : estaActivo
+                                ? 'Inhabilitar'
+                                : 'Reactivar'}
                             </button>
                           </div>
                         </div>
