@@ -15,6 +15,7 @@ export interface FamiliarDetalle {
   servicio: string;
   paquete: string;
   precio_usd: number;
+  incluir_pasaporte?: boolean;
 }
 
 export interface CotizacionGuardada {
@@ -156,22 +157,16 @@ export const TARIFAS_ACF = {
 
 export const CATALOGO_SERVICIOS_ACF = [
   {
-    nombre: 'Visa de Turista (pasaporte incluido si no tiene)',
+    nombre: 'Paquete completo · Adultos 55+ (pasaporte incluido si no tiene)',
     tramite: 'Visa de Turista',
     paquete: 'Completo',
     precio: TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO,
   },
   {
-    nombre: 'Visa de Turista · Paquete básico',
+    nombre: 'Paquete completo · Menores de 55 (precio editable)',
     tramite: 'Visa de Turista',
-    paquete: 'Básico',
+    paquete: 'Menores55',
     precio: TARIFAS_ACF.PRECIO_PAQUETE_BASICO,
-  },
-  {
-    nombre: 'Visa y Pasaporte · Paquete completo',
-    tramite: 'Ambas',
-    paquete: 'Completo',
-    precio: TARIFAS_ACF.PRECIO_AMBAS,
   },
 ] as const;
 
@@ -297,7 +292,7 @@ export function normalizarEstadoEEUU(valor?: string | null): string {
 
 export function obtenerPrecioTarifa(_tramite?: string | null, paquete?: string | null): number {
   const p = (paquete || '').toLowerCase();
-  if (p.includes('básico') || p.includes('basico') || p.includes('menores')) {
+  if (p.includes('básico') || p.includes('basico') || p.includes('menor')) {
     return TARIFAS_ACF.PRECIO_PAQUETE_BASICO;
   }
   return TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
@@ -412,8 +407,13 @@ export function obtenerFamiliaresDeProspecto(p: ProspectoCRM): FamiliarDetalle[]
     p.familiar_estado ||
     (paisDefault === 'Guatemala' ? DEPARTAMENTOS_GUATEMALA[0] : ESTADOS_MEXICO[0]);
   const tramiteDefault = p.tipo_tramite === 'Ambas' ? 'Ambas' : 'Visa de Turista';
+  const paqueteLower = (p.tipo_paquete || '').toLowerCase();
   const paqueteDefault =
-    p.tipo_paquete && p.tipo_paquete.toLowerCase().includes('básico') ? 'Básico' : 'Completo';
+    paqueteLower.includes('básico') ||
+    paqueteLower.includes('basico') ||
+    paqueteLower.includes('menor')
+      ? 'Menores55'
+      : 'Completo';
   const precioDefault = obtenerPrecioTarifa(tramiteDefault, paqueteDefault);
 
   return rawLista.map((raw, idx) => {
@@ -465,6 +465,7 @@ export function obtenerFamiliaresDeProspecto(p: ProspectoCRM): FamiliarDetalle[]
       servicio: tramite,
       paquete: paqueteDefault,
       precio_usd: obtenerPrecioTarifa(tramite, paqueteDefault) || precioDefault,
+      incluir_pasaporte: paqueteDefault === 'Completo' || tramite === 'Ambas',
     };
   });
 }
