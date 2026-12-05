@@ -113,13 +113,150 @@ const NIVELES_ESQUEMA = [
   { id: 'Diamante' as const, rango: '15+', tarifa: 150 },
 ];
 
-/**
- * Esquema de Comisiones Escalonadas ACF (no retroactivo, 1 persona contratada = 1 venta):
- * - Bronce:   1 a 4 ventas   -> $50 USD por persona
- * - Plata:    5 a 9 ventas   -> $75 USD por persona
- * - Oro:      10 a 14 ventas -> $100 USD por persona
- * - Diamante: 15+ ventas     -> $150 USD por persona
- */
+/* ==================== ICONOS SVG UNIFORMES ==================== */
+
+const IconoTendencia = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={2.1} viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M3 17l6-6 4 4 8-8m0 0h-5.5m5.5 0v5.5" />
+  </svg>
+);
+
+const IconoCandado = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" />
+    <path strokeLinecap="round" d="M8 10.5V7.5a4 4 0 1 1 8 0v3" />
+  </svg>
+);
+
+const IconoCalendario = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+    <path strokeLinecap="round" d="M8 2.5v4M16 2.5v4M3 9.5h18" />
+  </svg>
+);
+
+const IconoGlobo = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path strokeLinecap="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+  </svg>
+);
+
+const IconoUsuarios = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
+    />
+  </svg>
+);
+
+const IconoCarrito = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z"
+    />
+  </svg>
+);
+
+const IconoCampana = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+    />
+  </svg>
+);
+
+const IconoMonedas = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <ellipse cx="9.5" cy="7" rx="5.5" ry="2.5" />
+    <path d="M4 7v4c0 1.38 2.46 2.5 5.5 2.5S15 12.38 15 11V7" />
+    <path d="M4 11v4c0 1.38 2.46 2.5 5.5 2.5 1.4 0 2.68-.24 3.65-.63" />
+    <ellipse cx="15.5" cy="14.5" rx="4.5" ry="2" />
+    <path d="M11 14.5V18c0 1.1 2.01 2 4.5 2s4.5-.9 4.5-2v-3.5" />
+  </svg>
+);
+
+const IconoDocumento = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"
+    />
+  </svg>
+);
+
+const IconoBilletera = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M21 12a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 12m18 0v6a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 18v-6m18 0V9M3 12V9m18 0a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 9m18 0V6a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 6v3"
+    />
+  </svg>
+);
+
+const IconoReloj = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5V12l3 1.75" />
+  </svg>
+);
+
+const IconoEmbudo = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M3 4.5h18l-7.2 8.2v5.8l-3.6 1.5v-7.3L3 4.5Z"
+    />
+  </svg>
+);
+
+const IconoEquis = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={2.4} viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+  </svg>
+);
+
+const IconoAlertaTriangulo = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fillRule="evenodd"
+      d="M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003ZM12 8.25a.75.75 0 0 1 .75.75v3.75a.75.75 0 0 1-1.5 0V9a.75.75 0 0 1 .75-.75Zm0 8.25a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"
+      clipRule="evenodd"
+    />
+  </svg>
+);
+
+const IconoCanales = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
+    />
+  </svg>
+);
+
+const IconoEscudoCheck = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"
+    />
+  </svg>
+);
+
+/* ==================== CÁLCULO COMISIONES ESCALONADAS ==================== */
+
 function calcularComisionEscalonada(ventasRaw: number): InfoComisionEscalonada {
   const ventas = Math.max(0, Math.floor(ventasRaw));
 
@@ -215,7 +352,7 @@ function obtenerEstiloBadgeNivel(nivel: NivelComision): string {
     case 'Oro':
       return 'bg-amber-50 text-amber-800 border-amber-200';
     case 'Plata':
-      return 'bg-indigo-50 text-[#00006a] border-indigo-200';
+      return 'bg-blue-50 text-[#00006a] border-blue-200';
     case 'Bronce':
       return 'bg-slate-100 text-slate-700 border-slate-300';
     default:
@@ -279,7 +416,7 @@ const obtenerMensajeError = (error: unknown): string => {
   return 'Error desconocido';
 };
 
-/* ==================== COMPONENTE REUTILIZABLE: TARJETA COMISIONES ESCALONADAS ==================== */
+/* ==================== PANEL REUTILIZABLE: COMISIONES ESCALONADAS ==================== */
 
 function PanelComisionEscalonada({
   titulo,
@@ -296,27 +433,21 @@ function PanelComisionEscalonada({
 }) {
   return (
     <div
-      className={`bg-white rounded-2xl border border-slate-200 shadow-2xs ${
+      className={`bg-white rounded-2xl border border-slate-200/90 shadow-xs ${
         compacto ? 'p-4 sm:p-5' : 'p-5 sm:p-6'
       } space-y-5`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-              />
-            </svg>
+          <span className="w-9 h-9 rounded-xl bg-blue-50 text-[#00006a] border border-blue-100 flex items-center justify-center shrink-0">
+            <IconoMonedas className="w-5 h-5" />
           </span>
           <div>
-            <h2 className="text-base font-black text-[#00006a]">{titulo}</h2>
-            {subtitulo && <p className="text-xs text-slate-500">{subtitulo}</p>}
+            <h2 className="text-base font-black text-[#00006a] leading-tight">{titulo}</h2>
+            {subtitulo && <p className="text-xs text-slate-500 mt-0.5">{subtitulo}</p>}
           </div>
         </div>
-        <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-full">
+        <span className="text-[11px] font-bold text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1 rounded-full">
           1 persona contratada = 1 venta · No retroactivo
         </span>
       </div>
@@ -325,7 +456,7 @@ function PanelComisionEscalonada({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center border-y border-slate-100 py-4">
         <div className="flex md:justify-start justify-center">
           <span
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-black border ${obtenerEstiloBadgeNivel(
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-black border ${obtenerEstiloBadgeNivel(
               info.nivelActual
             )}`}
           >
@@ -349,9 +480,7 @@ function PanelComisionEscalonada({
                 para llegar a <strong className="text-[#00006a]">{info.nivelSiguiente}</strong>
               </>
             ) : (
-              <span className="font-bold text-[#fa0101]">
-                ¡Nivel máximo Diamante alcanzado!
-              </span>
+              <span className="font-bold text-[#fa0101]">Nivel máximo Diamante alcanzado</span>
             )}
           </p>
         </div>
@@ -364,7 +493,7 @@ function PanelComisionEscalonada({
         </div>
       </div>
 
-      {/* Medidor de 4 niveles: Bronce -> Plata -> Oro -> Diamante */}
+      {/* Escala Bronce -> Plata -> Oro -> Diamante */}
       <div className="space-y-3">
         <div className="grid grid-cols-4 gap-2 text-center">
           {NIVELES_ESQUEMA.map((nivel) => {
@@ -374,8 +503,8 @@ function PanelComisionEscalonada({
                 key={nivel.id}
                 className={`rounded-xl py-2.5 px-2 border transition-all ${
                   activo
-                    ? 'bg-blue-50/90 border-[#00006a]/30 shadow-2xs'
-                    : 'bg-slate-50/60 border-slate-100'
+                    ? 'bg-blue-50/90 border-blue-200 shadow-2xs'
+                    : 'bg-slate-50/50 border-slate-100'
                 }`}
               >
                 <p
@@ -418,7 +547,7 @@ function PanelComisionEscalonada({
       </div>
 
       {/* Desglose por tramo + Pago de comisiones */}
-      <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 space-y-3">
+      <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-4 space-y-3">
         {info.desglose.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 text-xs">
             <span className="font-bold text-slate-600">Desglose escalonado:</span>
@@ -441,7 +570,7 @@ function PanelComisionEscalonada({
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
           <div className="sm:border-r sm:border-slate-200/80 sm:pr-3">
-            <p className="text-xs font-black text-[#00006a]">Pago de comisiones</p>
+            <p className="text-sm font-black text-[#00006a]">Pago de comisiones</p>
             <p className="text-[11px] text-slate-500">Conteo reinicia cada mes</p>
           </div>
 
@@ -450,12 +579,13 @@ function PanelComisionEscalonada({
             <p className="text-xl font-black text-emerald-700 tabular-nums">
               {formatearMonedaUSD(info.comisionTotalUSD)}
             </p>
+            <p className="text-[11px] text-slate-400">Pago al cierre del mes</p>
           </div>
 
           <div className="sm:border-r sm:border-slate-200/80 sm:pr-3">
             <p className="text-[11px] font-bold text-slate-500">Fecha de pago</p>
-            <p className="text-sm font-black text-slate-800">{fechaPago}</p>
-            <p className="text-[11px] text-slate-500">Pago al cierre del mes</p>
+            <p className="text-base font-black text-slate-900">{fechaPago}</p>
+            <p className="text-[11px] text-slate-400">Pago al cierre del mes</p>
           </div>
 
           <div className="flex sm:justify-end">
@@ -552,7 +682,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
   const fechaCierreMes = obtenerFechaCierreMesTexto();
   const etiquetaMesActual = obtenerEtiquetaMesActual();
 
-  // Mapa de nombres de perfiles
   const mapaPerfiles = useMemo(() => {
     const mapa = new Map<string, string>();
     perfiles.forEach((pf) => {
@@ -564,7 +693,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
     return mapa;
   }, [perfiles]);
 
-  // Opciones de asesores para filtro de Admin
   const opcionesAsesores = useMemo(() => {
     const mapa = new Map<string, string>();
     prospectos.forEach((p) => {
@@ -581,7 +709,7 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
   }, [prospectos, mapaPerfiles]);
 
-  // --- FILTRADO GENERAL (PERIODO + PAÍS + ASESOR) ---
+  // --- FILTRADO GENERAL ---
   const prospectosFiltrados = useMemo(() => {
     return prospectos.filter((p) => {
       if (periodo !== 'todo') {
@@ -607,7 +735,7 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
     });
   }, [prospectos, periodo, inicioMesStr, hace30DiasStr, filtroPais, esAdmin, filtroAsesor]);
 
-  // --- CLASIFICACIÓN CONSISTENTE CON EL EMBUDO ---
+  // --- CLASIFICACIÓN ---
   const esPerdido = (p: ProspectoDash): boolean =>
     normalizarTexto(p.resultado_tramite) === 'denegado' ||
     normalizarTexto(p.estado) === 'no_interesado' ||
@@ -738,10 +866,10 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
     }
   });
 
-  // --- EMBUDO DE CONVERSIÓN POR ETAPA (6 ETAPAS OFICIALES ACF) ---
+  // --- EMBUDO COMERCIAL (6 ETAPAS OFICIALES ACF) ---
   const etapasBase = [
     { id: 'Nuevos', nombre: '1. Prospecto asignado', color: 'bg-[#00006a]' },
-    { id: 'Primer_Contacto', nombre: '2. Primer contacto', color: 'bg-sky-600' },
+    { id: 'Primer_Contacto', nombre: '2. Primer contacto', color: 'bg-sky-500' },
     { id: 'Presentacion', nombre: '3. Presentación del servicio', color: 'bg-indigo-600' },
     { id: 'Seguimiento', nombre: '4. Seguimiento comercial', color: 'bg-amber-500' },
     { id: 'Pendiente_Contratacion', nombre: '5. Pendiente de pago inicial', color: 'bg-[#fa0101]' },
@@ -856,7 +984,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prospectosFiltrados, mapaPerfiles]);
 
-  // Totales de comisiones escalonadas (suma individual de cada vendedor)
   const comisionesTotalesUSD = tablaVendedores.reduce(
     (acc, v) => acc + v.comisionInfo.comisionTotalUSD,
     0
@@ -865,7 +992,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
     (v) => v.comisionInfo.comisionTotalUSD > 0
   ).length;
 
-  // Información propia del vendedor actual (para vista de Vendedor)
   const miComisionInfo = useMemo(() => {
     const propio = tablaVendedores.find((v) => v.id === usuarioActualId);
     if (propio) return propio.comisionInfo;
@@ -873,52 +999,118 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
   }, [tablaVendedores, usuarioActualId, totalSolicitantesCerrados]);
 
   return (
-    <div className="p-4 sm:p-6 pb-12 w-full max-w-[1600px] mx-auto flex flex-col flex-1 bg-[#f8fafc] space-y-5">
-      {/* Encabezado */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-[#00006a]/10 text-[#00006a] flex items-center justify-center shrink-0">
-              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="4" y="13" width="4" height="7" rx="1.2" />
-                <rect x="10" y="9" width="4" height="11" rx="1.2" />
-                <rect x="16" y="4.5" width="4" height="15.5" rx="1.2" />
-              </svg>
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
-                  {esAdmin ? 'Dashboard Administrativo e Indicadores' : 'Mi dashboard'}
-                </h1>
-                <span
-                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    esAdmin
-                      ? 'bg-blue-50 text-[#00006a] border-blue-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  }`}
-                >
-                  {esAdmin ? 'Vista de administrador' : 'Vista de vendedor'}
-                </span>
-              </div>
-              <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-                {esAdmin
-                  ? 'Control financiero en USD, embudo comercial, comisiones escalonadas y desempeño del equipo.'
-                  : 'Consulta tus resultados, tu avance en comisiones escalonadas y tus alertas prioritarias.'}
-              </p>
+    <div className="p-4 sm:p-6 pb-12 w-full max-w-[1560px] mx-auto flex flex-col flex-1 bg-[#f4f7fb] space-y-4">
+      {/* ==================== ENCABEZADO Y FILTROS ==================== */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-[#00006a]">
+                <IconoTendencia className="w-6 h-6" />
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight">
+                {esAdmin ? 'Dashboard administrativo' : 'Mi dashboard'}
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                  esAdmin
+                    ? 'bg-blue-50 text-[#00006a] border-blue-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
+              >
+                <IconoCandado className="w-3 h-3" />
+                <span>{esAdmin ? 'Vista de administrador' : 'Vista de vendedor'}</span>
+              </span>
             </div>
+            <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
+              {esAdmin
+                ? 'Consulta los indicadores comerciales, financieros y de seguimiento de ACF.'
+                : 'Consulta tus resultados y el avance de tus comisiones.'}
+            </p>
+          </div>
+        </div>
+
+        {/* Barra de filtros con íconos + Botón Actualizar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Filtro Periodo */}
+            <div className="relative flex items-center bg-white border border-slate-200 rounded-xl shadow-2xs hover:border-[#00006a]/40 transition-colors">
+              <span className="pl-3 text-[#00006a]/80 pointer-events-none">
+                <IconoCalendario className="w-4 h-4" />
+              </span>
+              <select
+                value={periodo}
+                onChange={(e) => setPeriodo(e.target.value as FiltroPeriodo)}
+                className="pl-2 pr-7 py-2 text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="todo">Todo el historial</option>
+                <option value="mes_actual">Este mes ({etiquetaMesActual})</option>
+                <option value="ultimos_30">Últimos 30 días</option>
+              </select>
+            </div>
+
+            {/* Filtro País */}
+            <div className="relative flex items-center bg-white border border-slate-200 rounded-xl shadow-2xs hover:border-[#00006a]/40 transition-colors">
+              <span className="pl-3 text-[#00006a]/80 pointer-events-none">
+                <IconoGlobo className="w-4 h-4" />
+              </span>
+              <select
+                value={filtroPais}
+                onChange={(e) => setFiltroPais(e.target.value as FiltroPais)}
+                className="pl-2 pr-7 py-2 text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="todos">Todos los países</option>
+                <option value="México">México</option>
+                <option value="Guatemala">Guatemala</option>
+              </select>
+            </div>
+
+            {/* Filtro Asesor (Solo Admin) */}
+            {esAdmin && (
+              <div className="relative flex items-center bg-white border border-slate-200 rounded-xl shadow-2xs hover:border-[#00006a]/40 transition-colors">
+                <span className="pl-3 text-[#00006a]/80 pointer-events-none">
+                  <IconoUsuarios className="w-4 h-4" />
+                </span>
+                <select
+                  value={filtroAsesor}
+                  onChange={(e) => setFiltroAsesor(e.target.value)}
+                  className="pl-2 pr-7 py-2 text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+                >
+                  <option value="todos">Todos los asesores</option>
+                  {opcionesAsesores.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(filtroPais !== 'todos' || (esAdmin && filtroAsesor !== 'todos')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltroPais('todos');
+                  setFiltroAsesor('todos');
+                }}
+                className="text-xs font-bold text-[#fa0101] hover:underline px-2 cursor-pointer"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
 
           <button
             type="button"
             onClick={() => void cargarIndicadores()}
             disabled={cargando}
-            className="inline-flex items-center justify-center gap-2 bg-[#00006a] hover:bg-[#00004d] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 bg-white hover:bg-[#00006a] text-[#00006a] hover:text-white border border-[#00006a]/30 px-4 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
           >
             <svg
               className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`}
               fill="none"
               stroke="currentColor"
-              strokeWidth={2}
+              strokeWidth={2.2}
               viewBox="0 0 24 24"
             >
               <path
@@ -929,70 +1121,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
             </svg>
             <span>{cargando ? 'Actualizando...' : 'Actualizar indicadores'}</span>
           </button>
-        </div>
-
-        {/* Barra de filtros */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-slate-100">
-          <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1">
-            {(
-              [
-                { id: 'todo', label: 'Todo' },
-                { id: 'mes_actual', label: `Este mes (${etiquetaMesActual})` },
-                { id: 'ultimos_30', label: 'Últimos 30 días' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPeriodo(opt.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  periodo === opt.id
-                    ? 'bg-[#00006a] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-[#00006a]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <select
-            value={filtroPais}
-            onChange={(e) => setFiltroPais(e.target.value as FiltroPais)}
-            className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-[#00006a]"
-          >
-            <option value="todos">Todos los países</option>
-            <option value="México">México</option>
-            <option value="Guatemala">Guatemala</option>
-          </select>
-
-          {esAdmin && (
-            <select
-              value={filtroAsesor}
-              onChange={(e) => setFiltroAsesor(e.target.value)}
-              className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-[#00006a]"
-            >
-              <option value="todos">Todos los asesores</option>
-              {opcionesAsesores.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.nombre}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {(filtroPais !== 'todos' || (esAdmin && filtroAsesor !== 'todos')) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFiltroPais('todos');
-                setFiltroAsesor('todos');
-              }}
-              className="text-xs font-bold text-[#fa0101] hover:underline px-2 cursor-pointer"
-            >
-              Limpiar filtros
-            </button>
-          )}
         </div>
       </div>
 
@@ -1015,63 +1143,91 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
           <span>Calculando métricas y comisiones escalonadas...</span>
         </div>
       ) : (
-        <div className="flex flex-col gap-5">
-          {/* FILA 1: KPI OPERATIVOS (VISIBLES PARA TODOS — FILTRADOS POR ROL) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs">
-              <p className="text-[11px] font-bold text-slate-500 uppercase">
-                Prospectos asignados
-              </p>
-              <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-2 tabular-nums">
-                {totalProspectos}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {enPausaAgenda} en seguimiento comercial
-              </p>
+        <div className="flex flex-col gap-4">
+          {/* ==================== FILA 1: 5 KPI COMPACTOS CON ÍCONO LATERAL ==================== */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {/* KPI 1 */}
+            <div className="bg-white rounded-2xl px-4 py-3.5 border border-slate-200/90 shadow-xs flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-slate-100 text-[#00006a] flex items-center justify-center shrink-0">
+                <IconoUsuarios className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-wide truncate">
+                  Prospectos asignados
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#00006a] leading-tight tabular-nums">
+                  {totalProspectos}
+                </p>
+              </div>
             </div>
 
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs">
-              <p className="text-[11px] font-bold text-slate-500 uppercase">Prospectos activos</p>
-              <p className="text-2xl sm:text-3xl font-black text-blue-600 mt-2 tabular-nums">
-                {prospectosActivos}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">Avanzando en embudo</p>
+            {/* KPI 2 */}
+            <div className="bg-white rounded-2xl px-4 py-3.5 border border-blue-200/80 shadow-xs flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <IconoUsuarios className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-wide truncate">
+                  Prospectos activos
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-blue-600 leading-tight tabular-nums">
+                  {prospectosActivos}
+                </p>
+              </div>
             </div>
 
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-emerald-200 shadow-2xs">
-              <p className="text-[11px] font-bold text-emerald-700 uppercase">Ventas concretadas</p>
-              <p className="text-2xl sm:text-3xl font-black text-emerald-600 mt-2 tabular-nums">
-                {totalSolicitantesCerrados}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {ventasCerradas} expediente(s) · {ventasPerdidas} perdidos
-              </p>
+            {/* KPI 3 */}
+            <div className="bg-white rounded-2xl px-4 py-3.5 border border-emerald-200/90 shadow-xs flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <IconoCarrito className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-wide truncate">
+                  Ventas concretadas
+                </p>
+                <div className="flex items-baseline gap-1.5">
+                  <p className="text-2xl sm:text-3xl font-black text-emerald-600 leading-tight tabular-nums">
+                    {totalSolicitantesCerrados}
+                  </p>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    ({ventasCerradas} exp.)
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-indigo-200 shadow-2xs">
-              <p className="text-[11px] font-bold text-indigo-700 uppercase">Tasa de conversión</p>
-              <p className="text-2xl sm:text-3xl font-black text-indigo-700 mt-2 tabular-nums">
-                {tasaConversion}%
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">Prospectos a cliente</p>
+            {/* KPI 4 */}
+            <div className="bg-white rounded-2xl px-4 py-3.5 border border-indigo-200/90 shadow-xs flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <IconoTendencia className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-wide truncate">
+                  Tasa de conversión
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-indigo-600 leading-tight tabular-nums">
+                  {tasaConversion}%
+                </p>
+              </div>
             </div>
 
-            <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl p-4 sm:p-5 border border-red-200 shadow-2xs">
-              <p className="text-[11px] font-bold text-[#fa0101] uppercase">
-                Seguimientos urgentes
-              </p>
-              <p className="text-2xl sm:text-3xl font-black text-[#fa0101] mt-2 tabular-nums">
-                {seguimientosUrgentes}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {sinContactoReciente} sin contacto (+14 días)
-              </p>
+            {/* KPI 5 */}
+            <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl px-4 py-3.5 border border-red-200/90 shadow-xs flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-red-50 text-[#fa0101] flex items-center justify-center shrink-0">
+                <IconoCampana className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-wide truncate">
+                  Seguimientos urgentes
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#fa0101] leading-tight tabular-nums">
+                  {seguimientosUrgentes}
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* =================================================================== */}
-          {/* BLOQUE EXCLUSIVO VENDEDOR: MIS COMISIONES DEL MES (ESCALONADAS)     */}
-          {/* =================================================================== */}
+          {/* ==================== VENDEDOR: MIS COMISIONES DEL MES ==================== */}
           {!esAdmin && (
             <PanelComisionEscalonada
               titulo="Mis comisiones del mes"
@@ -1081,302 +1237,241 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
             />
           )}
 
-          {/* =================================================================== */}
-          {/* BLOQUE EXCLUSIVO ADMINISTRADOR: INDICADORES FINANCIEROS GLOBALES    */}
-          {/* =================================================================== */}
+          {/* ==================== ADMIN: INDICADORES FINANCIEROS CONSOLIDADOS ==================== */}
           {esAdmin && (
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-[#00006a] uppercase tracking-wide">
-                  Indicadores financieros
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[#00006a]">
+                  <IconoCandado className="w-4 h-4" />
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#00006a] border border-blue-200">
+                <h2 className="text-sm sm:text-base font-black text-[#00006a]">
+                  Indicadores financieros
+                </h2>
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-[#00006a] border border-blue-200">
                   Solo administradores
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 border-l-4 border-l-emerald-600 shadow-2xs">
-                  <p className="text-[11px] font-black text-emerald-700 uppercase tracking-wide">
-                    Ingresos confirmados
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-2 tabular-nums">
-                    {formatearMonedaUSD(ingresosConfirmadosUSD)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Apartados, inicios de trámite y liquidaciones
-                  </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80">
+                <div className="flex items-center gap-3.5 lg:pr-5">
+                  <div className="w-11 h-11 rounded-xl bg-slate-100 text-[#00006a] flex items-center justify-center shrink-0">
+                    <IconoMonedas className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500">Valor potencial</p>
+                    <p className="text-xl sm:text-2xl font-black text-[#00006a] tabular-nums">
+                      {formatearMonedaUSD(valorEmbudoActivoUSD)}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 border-l-4 border-l-[#00006a] shadow-2xs">
-                  <p className="text-[11px] font-black text-[#00006a] uppercase tracking-wide">
-                    Valor en embudo activo
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-2 tabular-nums">
-                    {formatearMonedaUSD(valorEmbudoActivoUSD)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Valor contratado: {formatearMonedaUSD(valorContratadoUSD)}
-                  </p>
+                <div className="flex items-center gap-3.5 lg:px-5">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <IconoDocumento className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500">Valor contratado</p>
+                    <p className="text-xl sm:text-2xl font-black text-blue-600 tabular-nums">
+                      {formatearMonedaUSD(valorContratadoUSD)}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 border-l-4 border-l-amber-500 shadow-2xs">
-                  <p className="text-[11px] font-black text-amber-800 uppercase tracking-wide">
-                    Saldo por cobrar (Clientes)
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-2 tabular-nums">
-                    {formatearMonedaUSD(saldoPendienteClientesUSD)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Restante antes de cita consular
-                  </p>
+                <div className="flex items-center gap-3.5 lg:px-5">
+                  <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <IconoBilletera className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500">Pagos recibidos</p>
+                    <p className="text-xl sm:text-2xl font-black text-emerald-600 tabular-nums">
+                      {formatearMonedaUSD(ingresosConfirmadosUSD)}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 border-l-4 border-l-indigo-600 shadow-2xs">
-                  <p className="text-[11px] font-black text-indigo-700 uppercase tracking-wide">
-                    Comisiones por pagar
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-indigo-700 mt-2 tabular-nums">
-                    {formatearMonedaUSD(comisionesTotalesUSD)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    {totalSolicitantesCerrados} venta(s) escalonada(s) · {vendedoresPorPagar}{' '}
-                    asesor(es)
-                  </p>
+                <div className="flex items-center gap-3.5 lg:pl-5">
+                  <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <IconoReloj className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500">Saldo por cobrar</p>
+                    <p className="text-xl sm:text-2xl font-black text-amber-600 tabular-nums">
+                      {formatearMonedaUSD(saldoPendienteClientesUSD)}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* FILA: EMBUDO DE CONVERSIÓN + SALUD DE PAGOS / ALERTAS */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="lg:col-span-2 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs">
-              <div className="flex flex-wrap justify-between items-center gap-2 mb-5">
-                <div>
+          {/* ==================== FILA: EMBUDO COMERCIAL + ALERTAS Y SEGUIMIENTO ==================== */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Embudo comercial */}
+            <div className="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#00006a]">
+                    <IconoEmbudo className="w-5 h-5" />
+                  </span>
                   <h2 className="text-base font-black text-[#00006a]">
-                    {esAdmin
-                      ? 'Embudo de Conversión por Etapa (6 Etapas)'
-                      : 'Mi embudo comercial (6 Etapas)'}
+                    {esAdmin ? 'Embudo comercial' : 'Mi embudo comercial'}
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Distribución actual de prospectos y clientes activos (excluye no interesados).
-                  </p>
                 </div>
-                <span className="text-xs font-bold bg-blue-50 text-[#00006a] border border-blue-200 px-3 py-1 rounded-full tabular-nums">
-                  En seguimiento: {enPausaAgenda}
+                <span className="text-[11px] font-bold bg-blue-50 text-[#00006a] border border-blue-100 px-2.5 py-1 rounded-full tabular-nums">
+                  En seguimiento: {enPausaAgenda} · Perdidos: {ventasPerdidas}
                 </span>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {embudo.map((item) => (
-                  <div key={item.clave} className="space-y-1.5">
-                    <div className="flex flex-wrap justify-between items-baseline gap-2 text-xs font-bold text-slate-700">
-                      <span>{item.nombre}</span>
-                      <div className="flex items-center gap-2.5 tabular-nums">
-                        {esAdmin && item.valorUSD > 0 && (
-                          <span className="text-[11px] font-semibold text-slate-500">
-                            {formatearMonedaUSD(item.valorUSD)}
-                          </span>
-                        )}
-                        <span className="text-[#00006a] font-black">
-                          {item.cantidad} ({item.porcentaje}%)
-                        </span>
-                      </div>
-                    </div>
-                    <div className="w-full bg-slate-100 rounded-lg h-6 overflow-hidden">
+                  <div
+                    key={item.clave}
+                    className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-3"
+                  >
+                    <span className="sm:col-span-4 text-xs font-bold text-slate-700 truncate">
+                      {item.nombre}
+                    </span>
+                    <div className="sm:col-span-5 w-full bg-slate-100 rounded-full h-3 overflow-hidden">
                       {item.cantidad > 0 && (
                         <div
-                          className={`${item.color} h-6 rounded-lg transition-all duration-300 flex items-center px-2.5`}
-                          style={{
-                            width: `${Math.max(item.porcentaje, 8)}%`,
-                          }}
-                        >
-                          <span className="text-[11px] font-bold text-white tabular-nums">
-                            {item.cantidad}
-                          </span>
-                        </div>
+                          className={`${item.color} h-3 rounded-full transition-all duration-300`}
+                          style={{ width: `${Math.max(item.porcentaje, 6)}%` }}
+                        />
                       )}
+                    </div>
+                    <div className="sm:col-span-3 flex items-center justify-end gap-2 text-xs tabular-nums">
+                      {esAdmin && item.valorUSD > 0 && (
+                        <span className="text-[11px] text-slate-400 font-semibold hidden xl:inline">
+                          {formatearMonedaUSD(item.valorUSD)}
+                        </span>
+                      )}
+                      <span className="font-black text-slate-800 whitespace-nowrap">
+                        {item.cantidad} ({item.porcentaje}%)
+                      </span>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Columna derecha: Salud de Pagos (Admin) + Alertas de seguimiento */}
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs flex flex-col justify-between gap-4">
-              {esAdmin ? (
-                <div>
-                  <h2 className="text-base font-black text-[#00006a] mb-1">
-                    Salud de Pagos y Cartera
+            {/* Alertas y seguimiento */}
+            <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#00006a]">
+                    <IconoCampana className="w-5 h-5" />
+                  </span>
+                  <h2 className="text-base font-black text-[#00006a]">
+                    {esAdmin ? 'Alertas y seguimiento' : 'Mis alertas y seguimientos'}
                   </h2>
-                  <p className="text-xs text-slate-500 mb-4">
-                    Avance financiero por hito: $150 apartado · $600 inicio · $2,200 total.
-                  </p>
-
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-red-50 border border-red-100">
-                      <div>
-                        <p className="text-xs font-bold text-[#fa0101]">Pendiente de pago</p>
-                        <p className="text-[11px] text-red-700/80 tabular-nums">
-                          Potencial: {formatearMonedaUSD(saludPagos.pendiente.montoUSD)}
-                        </p>
-                      </div>
-                      <span className="text-xl font-black text-[#fa0101] tabular-nums">
-                        {saludPagos.pendiente.cantidad}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-100">
-                      <div>
-                        <p className="text-xs font-bold text-amber-900">Apartado confirmado</p>
-                        <p className="text-[11px] text-amber-800/80 tabular-nums">
-                          Cobrado: {formatearMonedaUSD(saludPagos.apartado.montoUSD)}
-                        </p>
-                      </div>
-                      <span className="text-xl font-black text-amber-700 tabular-nums">
-                        {saludPagos.apartado.cantidad}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-blue-50 border border-blue-100">
-                      <div>
-                        <p className="text-xs font-bold text-[#00006a]">
-                          Inicio de trámite cubierto
-                        </p>
-                        <p className="text-[11px] text-[#00006a]/80 tabular-nums">
-                          Cobrado: {formatearMonedaUSD(saludPagos.inicioTramite.montoUSD)}
-                        </p>
-                      </div>
-                      <span className="text-xl font-black text-[#00006a] tabular-nums">
-                        {saludPagos.inicioTramite.cantidad}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-100">
-                      <div>
-                        <p className="text-xs font-bold text-emerald-900">Trámite liquidado</p>
-                        <p className="text-[11px] text-emerald-800/80 tabular-nums">
-                          Cobrado: {formatearMonedaUSD(saludPagos.liquidado.montoUSD)}
-                        </p>
-                      </div>
-                      <span className="text-xl font-black text-emerald-700 tabular-nums">
-                        {saludPagos.liquidado.cantidad}
-                      </span>
-                    </div>
-                  </div>
                 </div>
-              ) : (
-                <div>
-                  <h2 className="text-base font-black text-[#00006a] mb-1">
-                    Mis alertas y seguimientos
-                  </h2>
-                  <p className="text-xs text-slate-500 mb-4">
-                    Acciones prioritarias para mantener tu avance comercial al día.
-                  </p>
 
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-red-50 border border-red-100">
-                      <span className="text-xs font-bold text-[#fa0101]">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-red-50/90 border border-red-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[#fa0101]">
+                        <IconoEquis className="w-4 h-4" />
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-800">
                         Seguimientos vencidos
                       </span>
-                      <span className="text-xl font-black text-[#fa0101] tabular-nums">
-                        {seguimientosVencidos}
-                      </span>
                     </div>
+                    <span className="text-lg font-black text-[#fa0101] tabular-nums">
+                      {seguimientosVencidos}
+                    </span>
+                  </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-100">
-                      <span className="text-xs font-bold text-amber-900">Nuevos sin contactar</span>
-                      <span className="text-xl font-black text-amber-700 tabular-nums">
-                        {nuevosSinContactar}
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-50/90 border border-amber-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-amber-500">
+                        <IconoAlertaTriangulo className="w-4 h-4" />
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-800">
+                        Nuevos sin contactar
                       </span>
                     </div>
+                    <span className="text-lg font-black text-amber-600 tabular-nums">
+                      {nuevosSinContactar}
+                    </span>
+                  </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-blue-50 border border-blue-100">
-                      <span className="text-xs font-bold text-[#00006a]">Sin próxima acción</span>
-                      <span className="text-xl font-black text-[#00006a] tabular-nums">
-                        {sinProximaAccion}
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-emerald-50/80 border border-emerald-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-emerald-600">
+                        <IconoCalendario className="w-4 h-4" />
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-800">
+                        Sin próxima acción
                       </span>
                     </div>
+                    <span className="text-lg font-black text-emerald-700 tabular-nums">
+                      {sinProximaAccion}
+                    </span>
                   </div>
                 </div>
-              )}
+              </div>
 
               <div className="space-y-2.5">
-                <div
-                  className={`p-3.5 rounded-xl border text-xs ${
-                    seguimientosUrgentes > 0 || sinContactoReciente > 0
-                      ? 'bg-amber-50/70 border-amber-200 text-amber-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <strong className="text-[#00006a] block mb-1">Alerta de seguimiento:</strong>
-                  {seguimientosUrgentes > 0 || sinContactoReciente > 0
-                    ? `Tienes ${seguimientosUrgentes} recordatorio(s) urgente(s) y ${sinContactoReciente} prospecto(s) con +14 días sin actividad.`
-                    : 'Todo el seguimiento comercial está al corriente.'}
-                </div>
+                <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2">
+                  {sinContactoReciente > 0
+                    ? `Hay ${sinContactoReciente} prospecto(s) con más de 14 días sin contacto registrado.`
+                    : 'Sin prospectos rezagados (+14 días) en este periodo.'}
+                </p>
 
                 {onIrAgenda && (
                   <button
                     type="button"
                     onClick={onIrAgenda}
-                    className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 text-[#00006a] border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-white hover:bg-[#00006a] text-[#00006a] hover:text-white border border-slate-200 hover:border-[#00006a] text-xs font-bold transition-colors cursor-pointer"
                   >
-                    Ir a mi agenda →
+                    <IconoCalendario className="w-4 h-4" />
+                    <span>Ir a mi agenda</span>
                   </button>
                 )}
               </div>
             </div>
           </div>
 
-          {/* =================================================================== */}
-          {/* BLOQUE EXCLUSIVO ADMIN: RESUMEN DE COMISIONES DEL MES               */}
-          {/* =================================================================== */}
+          {/* ==================== ADMIN: COMISIONES DEL MES ==================== */}
           {esAdmin && (
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[#00006a]">
+                    <IconoBilletera className="w-5 h-5" />
+                  </span>
                   <h2 className="text-base font-black text-[#00006a]">Comisiones del mes</h2>
-                  <p className="text-xs text-slate-500">
-                    Cálculo escalonado por vendedor: Bronce $50 (1–4) · Plata $75 (5–9) · Oro $100
-                    (10–14) · Diamante $150 (15+).
-                  </p>
                 </div>
-                <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full">
-                  Reinicio mensual · Sin aumentos retroactivos
+                <span className="text-[11px] font-bold text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1 rounded-full">
+                  Bronce $50 (1–4) · Plata $75 (5–9) · Oro $100 (10–14) · Diamante $150 (15+)
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-center">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">
-                    Comisión acumulada
-                  </p>
-                  <p className="text-xl sm:text-2xl font-black text-emerald-700 mt-1 tabular-nums">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 lg:divide-x lg:divide-slate-200/80 text-center">
+                <div className="px-3">
+                  <p className="text-xs font-semibold text-slate-500">Comisión acumulada</p>
+                  <p className="text-2xl sm:text-3xl font-black text-emerald-600 mt-1 tabular-nums">
                     {formatearMonedaUSD(comisionesTotalesUSD)}
                   </p>
                 </div>
 
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-center">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">
-                    Pendiente de pago
-                  </p>
-                  <p className="text-xl sm:text-2xl font-black text-amber-700 mt-1 tabular-nums">
+                <div className="px-3">
+                  <p className="text-xs font-semibold text-slate-500">Pendiente de pago</p>
+                  <p className="text-2xl sm:text-3xl font-black text-amber-600 mt-1 tabular-nums">
                     {formatearMonedaUSD(comisionesTotalesUSD)}
                   </p>
                 </div>
 
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-center">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">
-                    Vendedores por pagar
-                  </p>
-                  <p className="text-xl sm:text-2xl font-black text-[#00006a] mt-1 tabular-nums">
+                <div className="px-3">
+                  <p className="text-xs font-semibold text-slate-500">Vendedores por pagar</p>
+                  <p className="text-2xl sm:text-3xl font-black text-[#00006a] mt-1 tabular-nums">
                     {vendedoresPorPagar}
                   </p>
                 </div>
 
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-center">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">Fecha de pago</p>
-                  <p className="text-lg sm:text-xl font-black text-slate-800 mt-1">
+                <div className="px-3">
+                  <p className="text-xs font-semibold text-slate-500">Fecha de pago</p>
+                  <p className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
                     {fechaCierreMes}
                   </p>
                 </div>
@@ -1384,23 +1479,95 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
             </div>
           )}
 
-          {/* FILA: CONVERSIÓN POR CANAL DE ORIGEN (SIN CAMBIOS ESTRUCTURALES) */}
+          {/* ==================== ADMIN: SALUD DE PAGOS Y CARTERA (COMPACTO) ==================== */}
+          {esAdmin && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#00006a]">
+                    <IconoEscudoCheck className="w-5 h-5" />
+                  </span>
+                  <h2 className="text-base font-black text-[#00006a]">Salud de pagos y cartera</h2>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Hitos ACF: $150 apartado · $600 inicio · $2,200 total por persona
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-red-50/80 border border-red-100">
+                  <div>
+                    <p className="text-xs font-bold text-[#fa0101]">Pendiente de pago</p>
+                    <p className="text-[11px] text-red-700/80 tabular-nums">
+                      Potencial: {formatearMonedaUSD(saludPagos.pendiente.montoUSD)}
+                    </p>
+                  </div>
+                  <span className="text-xl font-black text-[#fa0101] tabular-nums">
+                    {saludPagos.pendiente.cantidad}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-amber-50/80 border border-amber-100">
+                  <div>
+                    <p className="text-xs font-bold text-amber-900">Apartado confirmado</p>
+                    <p className="text-[11px] text-amber-800/80 tabular-nums">
+                      Cobrado: {formatearMonedaUSD(saludPagos.apartado.montoUSD)}
+                    </p>
+                  </div>
+                  <span className="text-xl font-black text-amber-700 tabular-nums">
+                    {saludPagos.apartado.cantidad}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-blue-50/80 border border-blue-100">
+                  <div>
+                    <p className="text-xs font-bold text-[#00006a]">Inicio cubierto</p>
+                    <p className="text-[11px] text-[#00006a]/80 tabular-nums">
+                      Cobrado: {formatearMonedaUSD(saludPagos.inicioTramite.montoUSD)}
+                    </p>
+                  </div>
+                  <span className="text-xl font-black text-[#00006a] tabular-nums">
+                    {saludPagos.inicioTramite.cantidad}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-100">
+                  <div>
+                    <p className="text-xs font-bold text-emerald-900">Trámite liquidado</p>
+                    <p className="text-[11px] text-emerald-800/80 tabular-nums">
+                      Cobrado: {formatearMonedaUSD(saludPagos.liquidado.montoUSD)}
+                    </p>
+                  </div>
+                  <span className="text-xl font-black text-emerald-700 tabular-nums">
+                    {saludPagos.liquidado.cantidad}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== CONVERSIÓN POR CANAL DE ORIGEN (INTACTA) ==================== */}
           {tablaOrigen.length > 0 && (
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs">
-              <div className="mb-4">
-                <h2 className="text-base font-black text-[#00006a]">
-                  Conversión por Canal de Origen
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Identifica qué medios de contacto generan más prospectos y cierres efectivos.
-                </p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[#00006a]">
+                  <IconoCanales className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 className="text-base font-black text-[#00006a]">
+                    Conversión por Canal de Origen
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Identifica qué medios de contacto generan más prospectos y cierres efectivos.
+                  </p>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {tablaOrigen.map((item) => (
                   <div
                     key={item.canal}
-                    className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2"
+                    className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-black text-slate-800 truncate">
@@ -1430,26 +1597,18 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
             </div>
           )}
 
-          {/* =================================================================== */}
-          {/* FILA FINAL (SOLO ADMIN): DESEMPEÑO Y COMISIONES POR VENDEDOR        */}
-          {/* =================================================================== */}
+          {/* ==================== ADMIN: DESEMPEÑO POR VENDEDOR ==================== */}
           {esAdmin && (
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-black text-[#00006a]">
-                      Desempeño y Comisiones por Vendedor
-                    </h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#00006a] border border-blue-200">
-                      Solo administradores
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Seguimiento del nivel escalonado, avance a la siguiente meta y comisión por
-                    cada asesor.
-                  </p>
-                </div>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs space-y-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[#00006a]">
+                  <IconoUsuarios className="w-5 h-5" />
+                </span>
+                <h2 className="text-base font-black text-[#00006a]">Desempeño por vendedor</h2>
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-[#00006a] border border-blue-200">
+                  <IconoCandado className="w-3 h-3" />
+                  <span>Solo administradores</span>
+                </span>
               </div>
 
               {tablaVendedores.length === 0 ? (
@@ -1458,63 +1617,44 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[980px]">
+                  <table className="w-full text-left border-collapse min-w-[920px]">
                     <thead>
-                      <tr className="bg-[#00006a] text-white text-xs uppercase whitespace-nowrap">
-                        <th className="py-3 px-4 rounded-tl-xl">Vendedor</th>
-                        <th className="py-3 px-3 text-center">Asignados</th>
-                        <th className="py-3 px-3 text-center">Ventas (Personas)</th>
-                        <th className="py-3 px-3 text-center">Conversión</th>
-                        <th className="py-3 px-3 text-center">Nivel actual</th>
-                        <th className="py-3 px-3">Progreso al siguiente nivel</th>
-                        <th className="py-3 px-3 text-right">Cobrado (USD)</th>
-                        <th className="py-3 px-3 text-right">Comisión acumulada</th>
-                        <th className="py-3 px-3 text-center">Estado de pago</th>
-                        <th className="py-3 px-4 text-center rounded-tr-xl">Acción</th>
+                      <tr className="bg-[#00006a] text-white text-xs whitespace-nowrap">
+                        <th className="py-3 px-4 rounded-l-xl font-bold">Vendedor</th>
+                        <th className="py-3 px-3 text-center font-bold">Asignados</th>
+                        <th className="py-3 px-3 text-center font-bold">Ventas</th>
+                        <th className="py-3 px-3 text-center font-bold">Conversión</th>
+                        <th className="py-3 px-3 text-center font-bold">Nivel actual</th>
+                        <th className="py-3 px-3 font-bold">Progreso al siguiente nivel</th>
+                        <th className="py-3 px-3 text-right font-bold">Comisión acumulada</th>
+                        <th className="py-3 px-3 text-center font-bold">Estado de pago</th>
+                        <th className="py-3 px-4 text-center rounded-r-xl font-bold">Acción</th>
                       </tr>
                     </thead>
-                    <tbody className="text-xs divide-y divide-slate-100 tabular-nums">
+                    <tbody className="text-xs sm:text-sm divide-y divide-slate-100 tabular-nums">
                       {tablaVendedores.map((v) => {
                         const info = v.comisionInfo;
                         return (
                           <tr key={v.id} className="hover:bg-slate-50/90 transition-colors">
-                            <td className="py-3.5 px-4 font-bold text-slate-800 whitespace-nowrap">
-                              <div>{v.nombre}</div>
-                              <div className="text-[11px] font-normal text-slate-400">
-                                {v.activos} activos · {v.enAgenda} en seguimiento
-                              </div>
+                            <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
+                              {v.nombre}
                             </td>
 
-                            <td className="py-3.5 px-3 text-center font-bold text-[#00006a]">
+                            <td className="py-3.5 px-3 text-center font-semibold text-slate-700">
                               {v.asignados}
                             </td>
 
-                            <td className="py-3.5 px-3 text-center">
-                              <span className="font-black text-emerald-700 text-sm">
-                                {v.solicitantesCerrados}
-                              </span>
-                              <div className="text-[10px] text-slate-400">
-                                ({v.cerradas} exp.)
-                              </div>
+                            <td className="py-3.5 px-3 text-center font-black text-slate-900">
+                              {v.solicitantesCerrados}
                             </td>
 
-                            <td className="py-3.5 px-3 text-center">
-                              <span
-                                className={`px-2.5 py-1 rounded-full font-extrabold ${
-                                  v.conversion >= 25
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : v.conversion > 0
-                                    ? 'bg-blue-50 text-[#00006a] border border-blue-200'
-                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                }`}
-                              >
-                                {v.conversion}%
-                              </span>
+                            <td className="py-3.5 px-3 text-center font-bold text-slate-700">
+                              {v.conversion}%
                             </td>
 
                             <td className="py-3.5 px-3 text-center whitespace-nowrap">
                               <span
-                                className={`px-2.5 py-1 rounded-full font-black border ${obtenerEstiloBadgeNivel(
+                                className={`inline-block px-3 py-0.5 rounded-full text-xs font-bold border ${obtenerEstiloBadgeNivel(
                                   info.nivelActual
                                 )}`}
                               >
@@ -1522,15 +1662,15 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                               </span>
                             </td>
 
-                            <td className="py-3.5 px-3 min-w-[190px]">
-                              <div className="flex items-center gap-2.5">
+                            <td className="py-3.5 px-3 min-w-[210px]">
+                              <div className="flex items-center gap-3">
                                 <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
                                   <div
-                                    className="h-full bg-gradient-to-r from-[#00006a] to-sky-500 rounded-full"
+                                    className="h-full bg-gradient-to-r from-[#00006a] to-blue-500 rounded-full"
                                     style={{ width: `${info.porcentajeProgresoNivel}%` }}
                                   />
                                 </div>
-                                <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                                <span className="text-xs font-bold text-slate-600 whitespace-nowrap">
                                   {info.nivelSiguiente && info.metaSiguiente
                                     ? `${info.ventas}/${info.metaSiguiente} · ${info.nivelSiguiente}`
                                     : 'Nivel máximo'}
@@ -1538,17 +1678,13 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                               </div>
                             </td>
 
-                            <td className="py-3.5 px-3 text-right font-bold text-emerald-700 whitespace-nowrap">
-                              {formatearMonedaUSD(v.ingresosConfirmadosUSD)}
-                            </td>
-
-                            <td className="py-3.5 px-3 text-right font-black text-indigo-700 whitespace-nowrap">
+                            <td className="py-3.5 px-3 text-right font-black text-emerald-700 whitespace-nowrap">
                               {formatearMonedaUSD(info.comisionTotalUSD)}
                             </td>
 
                             <td className="py-3.5 px-3 text-center whitespace-nowrap">
                               <span
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                className={`inline-block px-3 py-0.5 rounded-full text-xs font-bold border ${
                                   info.comisionTotalUSD > 0
                                     ? 'bg-amber-50 text-amber-800 border-amber-200'
                                     : 'bg-slate-100 text-slate-500 border-slate-200'
@@ -1562,7 +1698,7 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                               <button
                                 type="button"
                                 onClick={() => setVendedorDetalleModal(v)}
-                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-[#00006a] text-[#00006a] hover:text-white border border-[#00006a]/30 text-xs font-bold transition-colors cursor-pointer"
+                                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#00006a] text-[#00006a] hover:text-white border border-[#00006a]/35 text-xs font-bold transition-colors cursor-pointer"
                               >
                                 Ver detalle
                               </button>
@@ -1579,16 +1715,14 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* MODAL DE DETALLE INDIVIDUAL DE VENDEDOR (PARA ADMINISTRADORES)      */}
-      {/* =================================================================== */}
+      {/* ==================== MODAL DETALLE DE VENDEDOR (ADMIN) ==================== */}
       {esAdmin && vendedorDetalleModal && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={() => setVendedorDetalleModal(null)}
         >
           <div
-            className="bg-[#f8fafc] rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-hidden border border-slate-200 flex flex-col"
+            className="bg-[#f4f7fb] rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-hidden border border-slate-200 flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#00006a] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
@@ -1609,7 +1743,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-              {/* Mini KPIs del vendedor */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="bg-white rounded-xl p-3 border border-slate-200 text-center">
                   <p className="text-[10px] font-bold text-slate-500 uppercase">Asignados</p>
@@ -1637,7 +1770,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                 </div>
               </div>
 
-              {/* Barra de comisiones escalonadas de ese vendedor */}
               <PanelComisionEscalonada
                 titulo={`Avance de comisiones · ${vendedorDetalleModal.nombre}`}
                 info={vendedorDetalleModal.comisionInfo}
@@ -1645,7 +1777,6 @@ export default function DashboardIndicadores({ onIrAgenda }: DashboardIndicadore
                 compacto
               />
 
-              {/* Listado de ventas cerradas de ese vendedor */}
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
                 <h4 className="text-xs font-black text-[#00006a] uppercase tracking-wide">
                   Expedientes cerrados incluidos ({vendedorDetalleModal.ventasDetalle.length})
