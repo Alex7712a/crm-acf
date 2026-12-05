@@ -66,13 +66,17 @@ function esUUIDValido(valor?: string | null): valor is string {
   return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
 }
 
+function esPaqueteMenores(paqueteFam?: string | null): boolean {
+  const p = (paqueteFam || '').toLowerCase();
+  return p.includes('básico') || p.includes('basico') || p.includes('menor');
+}
+
 function esMenorDe55(edad?: string | null, paqueteFam?: string | null): boolean {
   const edadNum = Number(edad);
   if (edad && !Number.isNaN(edadNum) && edadNum > 0) {
     return edadNum < 55;
   }
-  const p = (paqueteFam || '').toLowerCase();
-  return p.includes('básico') || p.includes('basico') || p.includes('menor');
+  return esPaqueteMenores(paqueteFam);
 }
 
 function obtenerPrecioBaseFamiliar(f: FamiliarDetalle): number {
@@ -331,7 +335,7 @@ export default function DetalleProspecto({
     texto: string;
   } | null>(null);
 
-  // Formulario de familiares (con precio editable para menores de 55)
+  // Formulario de familiares (con precio editable y opción de pasaporte para menores de 55)
   const [mostrandoFormFamiliar, setMostrandoFormFamiliar] = useState(false);
   const [familiarEditandoId, setFamiliarEditandoId] = useState<string | null>(null);
   const [famParentesco, setFamParentesco] = useState('Mamá');
@@ -345,11 +349,11 @@ export default function DetalleProspecto({
   const [famPasaporte, setFamPasaporte] = useState('Por confirmar');
   const [famEstadoEeuuAntes, setFamEstadoEeuuAntes] = useState('Por confirmar');
   const [famAcompanamiento, setFamAcompanamiento] = useState('Por confirmar');
-  const [famServicio, setFamServicio] = useState('Visa de Turista');
   const [famPaquete, setFamPaquete] = useState('Completo');
   const [famPrecioUsd, setFamPrecioUsd] = useState<string>(
     String(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO)
   );
+  const [famIncluirPasaporte, setFamIncluirPasaporte] = useState(false);
   const [guardandoFamiliar, setGuardandoFamiliar] = useState(false);
 
   const [actividades, setActividades] = useState<Actividad[]>([]);
@@ -369,14 +373,20 @@ export default function DetalleProspecto({
   const [actCanalSig, setActCanalSig] = useState('Llamada');
   const [guardandoActividad, setGuardandoActividad] = useState(false);
 
+  // Cotización
   const [tipoCotizacion, setTipoCotizacion] = useState<'unico' | 'varios'>('unico');
   const [servicioSeleccionado, setServicioSeleccionado] = useState<string>(
     CATALOGO_SERVICIOS_ACF[0].nombre
   );
+  const [precioUnicoMenores, setPrecioUnicoMenores] = useState<string>(
+    String(TARIFAS_ACF.PRECIO_PAQUETE_BASICO)
+  );
+  const [incluirPasaporteUnico, setIncluirPasaporteUnico] = useState(false);
   const [serviciosPorSolicitante, setServiciosPorSolicitante] = useState<Record<string, string>>(
     {}
   );
   const [preciosEditablesCot, setPreciosEditablesCot] = useState<Record<string, number>>({});
+  const [incluirPasaportePorSol, setIncluirPasaportePorSol] = useState<Record<string, boolean>>({});
   const [idsIncluidos, setIdsIncluidos] = useState<string[]>([]);
   const [estadoContratacion, setEstadoContratacion] = useState(
     prospecto.estado_contratacion || 'Pendiente de contratación'
@@ -445,26 +455,40 @@ export default function DetalleProspecto({
 
     const mapaServ: Record<string, string> = {};
     const mapaPrecios: Record<string, number> = {};
+    const mapaPasaporte: Record<string, boolean> = {};
+
     fams.forEach((f) => {
       const menor = esMenorDe55(f.edad, f.paquete);
-      const cat =
-        CATALOGO_SERVICIOS_ACF.find(
-          (c) => c.tramite === f.servicio && c.paquete === (menor ? 'Básico' : f.paquete)
-        ) || (menor ? CATALOGO_SERVICIOS_ACF[1] : CATALOGO_SERVICIOS_ACF[0]);
-      mapaServ[f.id] = cat.nombre;
+      mapaServ[f.id] = menor
+        ? CATALOGO_SERVICIOS_ACF[1].nombre
+        : CATALOGO_SERVICIOS_ACF[0].nombre;
       mapaPrecios[f.id] = obtenerPrecioBaseFamiliar(f);
+      mapaPasaporte[f.id] = menor
+        ? Boolean(f.incluir_pasaporte || f.servicio === 'Ambas')
+        : true;
     });
     setServiciosPorSolicitante(mapaServ);
     setPreciosEditablesCot(mapaPrecios);
+    setIncluirPasaportePorSol(mapaPasaporte);
 
-    const catPrincipal =
-      CATALOGO_SERVICIOS_ACF.find(
-        (c) =>
-          c.tramite === prospecto.tipo_tramite &&
-          (!prospecto.tipo_paquete ||
-            prospecto.tipo_paquete.toLowerCase().includes(c.paquete.toLowerCase()))
-      ) || CATALOGO_SERVICIOS_ACF[0];
-    setServicioSeleccionado(catPrincipal.nombre);
+    const esMenoresGlobal = esPaqueteMenores(prospecto.tipo_paquete);
+    setServicioSeleccionado(
+      esMenoresGlobal ? CATALOGO_SERVICIOS_ACF[1].nombre : CATALOGO_SERVICIOS_ACF[0].nombre
+    );
+
+    const primerMenor = fams.find((f) => esMenorDe55(f.edad, f.paquete));
+    setPrecioUnicoMenores(
+      String(
+        primerMenor ? obtenerPrecioBaseFamiliar(primerMenor) : TARIFAS_ACF.PRECIO_PAQUETE_BASICO
+      )
+    );
+    setIncluirPasaporteUnico(
+      Boolean(
+        primerMenor
+          ? primerMenor.incluir_pasaporte || primerMenor.servicio === 'Ambas'
+          : prospecto.tipo_tramite === 'Ambas'
+      )
+    );
 
     void cargarBitacora(prospecto.id);
   }, [prospecto]);
@@ -533,6 +557,7 @@ export default function DetalleProspecto({
   const catalogoActual =
     CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === servicioSeleccionado) ||
     CATALOGO_SERVICIOS_ACF[0];
+  const servicioUnicoEsMenores = catalogoActual.paquete === 'Menores55';
 
   const solicitantesCotizados = familiaresActivos.filter((f) => idsIncluidos.includes(f.id));
   const listaCotizados =
@@ -540,27 +565,77 @@ export default function DetalleProspecto({
   const numCotizados = listaCotizados.length;
 
   const esPrecioEditableEnCotizacion = (f: FamiliarDetalle): boolean => {
-    if (esMenorDe55(f.edad, f.paquete)) return true;
     if (tipoCotizacion === 'unico') {
-      return catalogoActual.paquete === 'Básico';
+      return servicioUnicoEsMenores || esMenorDe55(f.edad, f.paquete);
     }
     const nombreServ = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
     const cat =
       CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === nombreServ) || CATALOGO_SERVICIOS_ACF[0];
-    return cat.paquete === 'Básico';
+    return cat.paquete === 'Menores55';
+  };
+
+  const incluyePasaporteSolicitante = (f: FamiliarDetalle): boolean => {
+    if (!esPrecioEditableEnCotizacion(f)) return true; // Adultos 55+ siempre incluye pasaporte si no tiene
+    if (incluirPasaportePorSol[f.id] !== undefined) return incluirPasaportePorSol[f.id];
+    return tipoCotizacion === 'unico'
+      ? incluirPasaporteUnico
+      : Boolean(f.incluir_pasaporte || f.servicio === 'Ambas');
   };
 
   const obtenerPrecioSolicitante = (f: FamiliarDetalle): number => {
     if (esPrecioEditableEnCotizacion(f)) {
       const custom = preciosEditablesCot[f.id];
       if (custom !== undefined && !Number.isNaN(custom)) return Math.max(0, custom);
-      return obtenerPrecioBaseFamiliar(f);
+      return tipoCotizacion === 'unico' && servicioUnicoEsMenores
+        ? Math.max(0, Number(precioUnicoMenores) || 0)
+        : obtenerPrecioBaseFamiliar(f);
     }
-    if (tipoCotizacion === 'unico') return catalogoActual.precio;
-    const nombreServ = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
-    const cat =
-      CATALOGO_SERVICIOS_ACF.find((c) => c.nombre === nombreServ) || CATALOGO_SERVICIOS_ACF[0];
-    return cat.precio;
+    return TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
+  };
+
+  const handleCambioServicioUnico = (nuevoNombre: string) => {
+    setServicioSeleccionado(nuevoNombre);
+    const esMenores = nuevoNombre === CATALOGO_SERVICIOS_ACF[1].nombre;
+    if (esMenores) {
+      const montoBase = Math.max(0, Number(precioUnicoMenores) || TARIFAS_ACF.PRECIO_PAQUETE_BASICO);
+      const nuevosPrecios: Record<string, number> = { ...preciosEditablesCot };
+      familiares.forEach((f) => {
+        if (
+          nuevosPrecios[f.id] === undefined ||
+          nuevosPrecios[f.id] === TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
+        ) {
+          nuevosPrecios[f.id] = montoBase;
+        }
+      });
+      setPreciosEditablesCot(nuevosPrecios);
+    }
+  };
+
+  const handleCambioPrecioUnicoMenores = (valorStr: string) => {
+    setPrecioUnicoMenores(valorStr);
+    const num = Math.max(0, Number(valorStr) || 0);
+    setPreciosEditablesCot((prev) => {
+      const next = { ...prev };
+      familiares.forEach((f) => {
+        if (esPrecioEditableEnCotizacion(f)) {
+          next[f.id] = num;
+        }
+      });
+      return next;
+    });
+  };
+
+  const handleTogglePasaporteUnico = (checked: boolean) => {
+    setIncluirPasaporteUnico(checked);
+    setIncluirPasaportePorSol((prev) => {
+      const next = { ...prev };
+      familiares.forEach((f) => {
+        if (esPrecioEditableEnCotizacion(f)) {
+          next[f.id] = checked;
+        }
+      });
+      return next;
+    });
   };
 
   const valorPropuestaUSD = listaCotizados.reduce(
@@ -587,9 +662,7 @@ export default function DetalleProspecto({
   const estadoCotizacionBadge =
     historialCotizaciones.length > 0 ? historialCotizaciones[0].estado : 'Borrador';
 
-  const hayPreciosPersonalizados = listaCotizados.some(
-    (f) => obtenerPrecioSolicitante(f) !== TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO
-  );
+  const hayPreciosPersonalizados = listaCotizados.some((f) => esPrecioEditableEnCotizacion(f));
 
   const personasParaPDF =
     listaCotizados.length > 0
@@ -597,12 +670,19 @@ export default function DetalleProspecto({
           const nombre = limpiarNombreVisible(`${f.nombres} ${f.apellidos}`.trim());
           const base = `${f.parentesco}: ${nombre}`;
           const monto = obtenerPrecioSolicitante(f);
-          if (tipoCotizacion === 'varios') {
-            const serv = serviciosPorSolicitante[f.id] || CATALOGO_SERVICIOS_ACF[0].nombre;
-            return `${base} — ${serv} (${formatearMonedaUSD(monto)})`;
-          }
-          if (hayPreciosPersonalizados) {
-            return `${base} (${formatearMonedaUSD(monto)})`;
+          const esEditable = esPrecioEditableEnCotizacion(f);
+          const conPasaporte = incluyePasaporteSolicitante(f);
+          const etiquetaPasaporte = esEditable
+            ? conPasaporte
+              ? ' · Incluye pasaporte'
+              : ' · Solo visa'
+            : ' · Pasaporte incluido si no tiene';
+
+          if (tipoCotizacion === 'varios' || hayPreciosPersonalizados) {
+            const etiquetaPaquete = esEditable ? 'Menores de 55' : 'Adultos 55+';
+            return `${base} — ${etiquetaPaquete}${etiquetaPasaporte} (${formatearMonedaUSD(
+              monto
+            )})`;
           }
           return base;
         })
@@ -610,10 +690,12 @@ export default function DetalleProspecto({
 
   const servicioResumenPDF =
     tipoCotizacion === 'varios'
-      ? 'Cotización personalizada por solicitante'
-      : hayPreciosPersonalizados
-      ? `${catalogoActual.tramite} · Tarifas personalizadas`
-      : catalogoActual.nombre;
+      ? 'Paquete completo · Cotización por solicitante'
+      : servicioUnicoEsMenores
+      ? `Paquete completo · Menores de 55${
+          incluirPasaporteUnico ? ' (incluye pasaporte si no tiene)' : ' (solo visa)'
+        }`
+      : 'Paquete completo · Adultos 55+ (pasaporte incluido si no tiene)';
 
   const datosPDF = {
     idReferencia: referenciaPDF,
@@ -627,7 +709,7 @@ export default function DetalleProspecto({
     montoGestion: montoGestionRequeridoUSD,
     pagosConfirmados: pagosConfirmadosNum,
     condiciones:
-      'Adultos 55+: $2,200 USD por persona (pasaporte incluido si no tiene). Menores de 55: tarifa personalizada según cotización. $150 para apartar y $600 para iniciar trámite por persona. Liquidación: una semana antes de la cita consular.',
+      'Adultos 55+: $2,200 USD por persona (pasaporte incluido si no tiene). Menores de 55: tarifa personalizada (pasaporte opcional si aún no cuenta con él). $150 para apartar y $600 para iniciar trámite por persona. Liquidación: una semana antes de la cita consular.',
     asesor: nombreAsesor || datosLocales.vendedor_nombre || 'Equipo ACF',
   };
 
@@ -808,9 +890,9 @@ export default function DetalleProspecto({
     setFamPasaporte('Por confirmar');
     setFamEstadoEeuuAntes('Por confirmar');
     setFamAcompanamiento('Por confirmar');
-    setFamServicio(datosLocales.tipo_tramite === 'Ambas' ? 'Ambas' : 'Visa de Turista');
     setFamPaquete('Completo');
     setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO));
+    setFamIncluirPasaporte(false);
     setMostrandoFormFamiliar(true);
   };
 
@@ -829,9 +911,9 @@ export default function DetalleProspecto({
     setFamPasaporte(f.cuenta_pasaporte || 'Por confirmar');
     setFamEstadoEeuuAntes(f.estado_en_eeuu_antes || 'Por confirmar');
     setFamAcompanamiento(f.acompanamiento_especial || 'Por confirmar');
-    setFamServicio(f.servicio === 'Ambas' ? 'Ambas' : 'Visa de Turista');
-    setFamPaquete(menor ? 'Básico' : 'Completo');
+    setFamPaquete(menor ? 'Menores55' : 'Completo');
     setFamPrecioUsd(String(obtenerPrecioBaseFamiliar(f)));
+    setFamIncluirPasaporte(menor ? Boolean(f.incluir_pasaporte || f.servicio === 'Ambas') : true);
     setMostrandoFormFamiliar(true);
   };
 
@@ -842,8 +924,9 @@ export default function DetalleProspecto({
       if (edadNum >= 55) {
         setFamPaquete('Completo');
         setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO));
+        setFamIncluirPasaporte(true);
       } else {
-        setFamPaquete('Básico');
+        setFamPaquete('Menores55');
         const actual = Number(famPrecioUsd);
         if (Number.isNaN(actual) || actual === TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO) {
           setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_BASICO));
@@ -858,15 +941,17 @@ export default function DetalleProspecto({
     if (famEdad.trim() && !Number.isNaN(edadNum) && edadNum >= 55) {
       setFamPaquete('Completo');
       setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO));
+      setFamIncluirPasaporte(true);
       return;
     }
-    if (nuevoPaquete === 'Básico') {
+    if (esPaqueteMenores(nuevoPaquete)) {
       const actual = Number(famPrecioUsd);
       if (Number.isNaN(actual) || actual === TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO) {
         setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_BASICO));
       }
     } else {
       setFamPrecioUsd(String(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO));
+      setFamIncluirPasaporte(true);
     }
   };
 
@@ -906,10 +991,21 @@ export default function DetalleProspecto({
       setIdsIncluidos(activos.map((f) => f.id));
 
       const nuevoMapaPrecios: Record<string, number> = {};
+      const nuevoMapaPasaporte: Record<string, boolean> = {};
+      const nuevoMapaServ: Record<string, string> = {};
       nuevaLista.forEach((f) => {
+        const menor = esMenorDe55(f.edad, f.paquete);
         nuevoMapaPrecios[f.id] = obtenerPrecioBaseFamiliar(f);
+        nuevoMapaPasaporte[f.id] = menor
+          ? Boolean(f.incluir_pasaporte || f.servicio === 'Ambas')
+          : true;
+        nuevoMapaServ[f.id] = menor
+          ? CATALOGO_SERVICIOS_ACF[1].nombre
+          : CATALOGO_SERVICIOS_ACF[0].nombre;
       });
       setPreciosEditablesCot(nuevoMapaPrecios);
+      setIncluirPasaportePorSol(nuevoMapaPasaporte);
+      setServiciosPorSolicitante(nuevoMapaServ);
 
       onActualizado();
     } catch (error: unknown) {
@@ -927,6 +1023,7 @@ export default function DetalleProspecto({
     const precioFinal = esEditable
       ? Math.max(0, Number(famPrecioUsd) || 0)
       : TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO;
+    const incluyePasaporteFinal = esEditable ? famIncluirPasaporte : true;
 
     const nuevoObjeto: FamiliarDetalle = {
       id: familiarEditandoId || `fam-${Date.now()}`,
@@ -944,9 +1041,14 @@ export default function DetalleProspecto({
       estado_contratacion: familiarEditandoId
         ? familiares.find((f) => f.id === familiarEditandoId)?.estado_contratacion || 'Pendiente'
         : 'Interesado',
-      servicio: famServicio,
-      paquete: esEditable ? 'Básico' : 'Completo',
+      servicio: esEditable
+        ? incluyePasaporteFinal
+          ? 'Ambas'
+          : 'Visa de Turista'
+        : 'Visa de Turista',
+      paquete: esEditable ? 'Menores55' : 'Completo',
       precio_usd: precioFinal,
+      incluir_pasaporte: incluyePasaporteFinal,
     };
 
     const nuevaLista = familiarEditandoId
@@ -1050,17 +1152,19 @@ export default function DetalleProspecto({
     setMensajeCotizacion(null);
     setGuardandoCotizacion(true);
     try {
-      // Sincroniza cualquier precio personalizado editado en la cotización hacia familiares_detalle
       const familiaresActualizados: FamiliarDetalle[] = familiares.map((f) => {
         if (f.estado_contratacion === 'No continúa' || !idsIncluidos.includes(f.id)) {
           return f;
         }
         const editable = esPrecioEditableEnCotizacion(f);
         const precioFinal = obtenerPrecioSolicitante(f);
+        const conPasaporte = incluyePasaporteSolicitante(f);
         return {
           ...f,
-          paquete: editable ? 'Básico' : 'Completo',
+          paquete: editable ? 'Menores55' : 'Completo',
           precio_usd: precioFinal,
+          incluir_pasaporte: conPasaporte,
+          servicio: editable ? (conPasaporte ? 'Ambas' : 'Visa de Turista') : 'Visa de Turista',
         };
       });
 
@@ -1101,6 +1205,13 @@ export default function DetalleProspecto({
         ? 'Pendiente_Contratacion'
         : datosLocales.estado;
 
+      const paqueteProspecto =
+        tipoCotizacion === 'unico' && servicioUnicoEsMenores ? 'Menores55' : 'Completo';
+      const tramiteProspecto =
+        tipoCotizacion === 'unico' && servicioUnicoEsMenores && incluirPasaporteUnico
+          ? 'Ambas'
+          : 'Visa de Turista';
+
       const { error } = await supabase
         .from('prospectos')
         .update({
@@ -1109,6 +1220,8 @@ export default function DetalleProspecto({
             familiaresActualizados.length > 0
               ? familiaresActualizados
               : datosLocales.familiares_detalle,
+          tipo_paquete: paqueteProspecto,
+          tipo_tramite: tramiteProspecto,
           valor_potencial: valorPropuestaUSD,
           pagos_confirmados: montoConfirmadoFinal,
           estado_contratacion: estadoContratacion,
@@ -1145,6 +1258,8 @@ export default function DetalleProspecto({
         cotizaciones: nuevaListaCot,
         familiares_detalle:
           familiaresActualizados.length > 0 ? familiaresActualizados : prev.familiares_detalle,
+        tipo_paquete: paqueteProspecto,
+        tipo_tramite: tramiteProspecto,
         valor_potencial: valorPropuestaUSD,
         pagos_confirmados: montoConfirmadoFinal,
         estado_contratacion: estadoContratacion,
@@ -1841,7 +1956,7 @@ export default function DetalleProspecto({
         )}
 
         {/* ============================================================
-            PESTAÑA 2: FAMILIARES (CON PRECIO EDITABLE MENORES DE 55)
+            PESTAÑA 2: FAMILIARES (2 PAQUETES + PASAPORTE OPCIONAL <55)
             ============================================================ */}
         {pestana === 'familiares' && (
           <div className="space-y-5">
@@ -1853,7 +1968,7 @@ export default function DetalleProspecto({
                 <div>
                   <h3 className="text-lg font-black text-slate-900">Familiares registrados</h3>
                   <p className="text-xs sm:text-sm text-slate-500">
-                    Adultos 55+: $2,200 USD fijo. Menores de 55 años: precio editable por persona.
+                    Adultos 55+: $2,200 USD (pasaporte incluido). Menores de 55: precio editable con opción de incluir pasaporte.
                   </p>
                 </div>
               </div>
@@ -1920,8 +2035,8 @@ export default function DetalleProspecto({
                     }`}
                   >
                     {formFamPrecioEditable
-                      ? 'Menor de 55 · Precio editable'
-                      : 'Adulto 55+ · Tarifa fija $2,200 USD'}
+                      ? 'Menores de 55 · Precio editable'
+                      : 'Adultos 55+ · $2,200 USD (pasaporte incluido)'}
                   </span>
                 </div>
 
@@ -2032,27 +2147,15 @@ export default function DetalleProspecto({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Servicio / Paquete
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <select
-                        value={famServicio}
-                        onChange={(e) => setFamServicio(e.target.value)}
-                        className="border border-slate-300 bg-white rounded-xl px-2 py-2 text-xs"
-                      >
-                        <option value="Visa de Turista">Visa</option>
-                        <option value="Ambas">Visa + Pas.</option>
-                      </select>
-                      <select
-                        value={famPaquete}
-                        onChange={(e) => handleCambioPaqueteFormFam(e.target.value)}
-                        className="border border-slate-300 bg-white rounded-xl px-2 py-2 text-xs"
-                      >
-                        <option value="Completo">55+ ($2,200)</option>
-                        <option value="Básico">&lt;55 (Edit.)</option>
-                      </select>
-                    </div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Paquete</label>
+                    <select
+                      value={famPaquete}
+                      onChange={(e) => handleCambioPaqueteFormFam(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800"
+                    >
+                      <option value="Completo">Paquete completo · Adultos 55+</option>
+                      <option value="Menores55">Paquete completo · Menores de 55</option>
+                    </select>
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -2075,6 +2178,20 @@ export default function DetalleProspecto({
                     )}
                   </div>
                 </div>
+
+                {formFamPrecioEditable && (
+                  <label className="flex items-center gap-2.5 bg-amber-50/60 border border-amber-200 rounded-xl px-3.5 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={famIncluirPasaporte}
+                      onChange={(e) => setFamIncluirPasaporte(e.target.checked)}
+                      className="w-4 h-4 accent-[#00006a] shrink-0"
+                    />
+                    <span className="text-xs sm:text-sm font-bold text-slate-800">
+                      Incluir trámite de pasaporte (si aún no cuenta con él)
+                    </span>
+                  </label>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
@@ -2188,6 +2305,9 @@ export default function DetalleProspecto({
                   const inactivo = fam.estado_contratacion === 'No continúa';
                   const esMenor = esMenorDe55(fam.edad, fam.paquete);
                   const precioMostrar = obtenerPrecioBaseFamiliar(fam);
+                  const tienePasaporteIncluido = esMenor
+                    ? Boolean(fam.incluir_pasaporte || fam.servicio === 'Ambas')
+                    : true;
 
                   return (
                     <div
@@ -2222,7 +2342,7 @@ export default function DetalleProspecto({
                                 {fam.parentesco}
                               </span>
                               <span className="bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-2.5 py-0.5 rounded-full">
-                                {fam.servicio || 'Visa de Turista'}
+                                {tienePasaporteIncluido ? 'Visa + Pasaporte' : 'Visa de Turista'}
                               </span>
                             </div>
                           </div>
@@ -2380,8 +2500,10 @@ export default function DetalleProspecto({
                           <IconoBolsaDinero className="w-3.5 h-3.5" />
                           <span>
                             {esMenor
-                              ? 'Tarifa menor de 55 (editable)'
-                              : 'Adulto 55+ · Paquete completo'}{' '}
+                              ? `Paquete completo · Menores de 55 (${
+                                  tienePasaporteIncluido ? 'incluye pasaporte' : 'solo visa'
+                                })`
+                              : 'Paquete completo · Adultos 55+ (pasaporte incluido si no tiene)'}{' '}
                             · {formatearMonedaUSD(precioMostrar)}
                           </span>
                         </span>
@@ -2730,7 +2852,7 @@ export default function DetalleProspecto({
         )}
 
         {/* ============================================================
-            PESTAÑA 4: VENTAS Y COTIZACIÓN (PRECIOS EDITABLES < 55)
+            PESTAÑA 4: VENTAS Y COTIZACIÓN (2 PAQUETES + PASAPORTE <55)
             ============================================================ */}
         {pestana === 'ventas' && (
           <div className="space-y-5">
@@ -2742,7 +2864,7 @@ export default function DetalleProspecto({
                 <div>
                   <h3 className="text-lg font-black text-slate-900">Ventas y cotización</h3>
                   <p className="text-xs sm:text-sm text-slate-500">
-                    Adultos 55+: $2,200 USD · Menores de 55: precio editable · $150 apartado · $600 inicio de trámite por persona.
+                    Adultos 55+: $2,200 USD (pasaporte incluido si no tiene) · Menores de 55: precio editable con opción de pasaporte.
                   </p>
                 </div>
               </div>
@@ -2863,51 +2985,83 @@ export default function DetalleProspecto({
                 </div>
 
                 {tipoCotizacion === 'unico' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-                    <div className="sm:col-span-7">
-                      <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Servicio base
-                      </label>
-                      <select
-                        disabled={soloLecturaVendedor}
-                        value={servicioSeleccionado}
-                        onChange={(e) => setServicioSeleccionado(e.target.value)}
-                        className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 disabled:bg-slate-50"
-                      >
-                        {CATALOGO_SERVICIOS_ACF.map((item) => (
-                          <option key={item.nombre} value={item.nombre}>
-                            {item.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="sm:col-span-5">
-                      <label className="block text-xs font-bold text-slate-600 mb-1">
-                        Tarifa de referencia
-                      </label>
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center gap-2">
-                        <svg
-                          className="w-4 h-4 text-[#00006a] shrink-0"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2.2}
-                          viewBox="0 0 24 24"
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                      <div className="sm:col-span-7">
+                        <label className="block text-xs font-bold text-slate-600 mb-1">
+                          Paquete
+                        </label>
+                        <select
+                          disabled={soloLecturaVendedor}
+                          value={servicioSeleccionado}
+                          onChange={(e) => handleCambioServicioUnico(e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 disabled:bg-slate-50"
                         >
-                          <rect x="5" y="11" width="14" height="10" rx="2" />
-                          <path d="M8 11V7a4 4 0 018 0v4" />
-                        </svg>
-                        <div>
-                          <p className="text-sm font-black text-[#00006a] leading-tight tabular-nums">
-                            {formatearMonedaUSD(catalogoActual.precio)}
-                          </p>
-                          <p className="text-[10px] font-semibold text-slate-500">
-                            {catalogoActual.paquete === 'Básico'
-                              ? 'Menores de 55: editable abajo'
-                              : 'Adultos 55+ (pasaporte incluido)'}
-                          </p>
-                        </div>
+                          {CATALOGO_SERVICIOS_ACF.map((item) => (
+                            <option key={item.nombre} value={item.nombre}>
+                              {item.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <label className="block text-xs font-bold text-slate-600 mb-1">
+                          {servicioUnicoEsMenores ? 'Precio por persona (USD)' : 'Tarifa fija'}
+                        </label>
+                        {servicioUnicoEsMenores ? (
+                          <div className="flex items-center gap-1.5 border border-amber-400 bg-amber-50/40 rounded-xl px-3 py-2">
+                            <span className="text-xs font-black text-slate-500">$</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={50}
+                              disabled={soloLecturaVendedor}
+                              value={precioUnicoMenores}
+                              onChange={(e) => handleCambioPrecioUnicoMenores(e.target.value)}
+                              className="w-full bg-transparent text-sm font-black text-[#00006a] tabular-nums focus:outline-none disabled:text-slate-500"
+                            />
+                            <span className="text-xs font-bold text-slate-500">USD</span>
+                          </div>
+                        ) : (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                            <svg
+                              className="w-4 h-4 text-[#00006a] shrink-0"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2.2}
+                              viewBox="0 0 24 24"
+                            >
+                              <rect x="5" y="11" width="14" height="10" rx="2" />
+                              <path d="M8 11V7a4 4 0 018 0v4" />
+                            </svg>
+                            <div>
+                              <p className="text-sm font-black text-[#00006a] leading-tight tabular-nums">
+                                {formatearMonedaUSD(TARIFAS_ACF.PRECIO_PAQUETE_COMPLETO)}
+                              </p>
+                              <p className="text-[10px] font-semibold text-slate-500">
+                                Pasaporte incluido si no tiene
+                              </p>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
+
+                    {servicioUnicoEsMenores && (
+                      <label className="flex items-center gap-2.5 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={soloLecturaVendedor}
+                          checked={incluirPasaporteUnico}
+                          onChange={(e) => handleTogglePasaporteUnico(e.target.checked)}
+                          className="w-4 h-4 accent-[#00006a] shrink-0"
+                        />
+                        <span className="text-xs sm:text-sm font-bold text-slate-800">
+                          Incluir trámite de pasaporte (si aún no cuenta con él)
+                        </span>
+                      </label>
+                    )}
                   </div>
                 )}
 
@@ -2931,6 +3085,7 @@ export default function DetalleProspecto({
                           incluido &&
                           !soloLecturaVendedor &&
                           esPrecioEditableEnCotizacion(fam);
+                        const conPasaporte = incluyePasaporteSolicitante(fam);
                         const nombreFull = limpiarNombreVisible(
                           `${fam.nombres} ${fam.apellidos}`.trim()
                         );
@@ -2970,9 +3125,19 @@ export default function DetalleProspecto({
                                     {nombreFull} · {fam.parentesco}
                                     {fam.edad ? ` (${fam.edad} años)` : ''}
                                   </span>
-                                  {esMenorDe55(fam.edad, fam.paquete) && !inactivo && (
-                                    <span className="text-[10px] font-bold text-amber-700">
-                                      Menor de 55 · Precio editable
+                                  {!inactivo && (
+                                    <span
+                                      className={`text-[10px] font-bold ${
+                                        esPrecioEditableEnCotizacion(fam)
+                                          ? 'text-amber-700'
+                                          : 'text-slate-500'
+                                      }`}
+                                    >
+                                      {esPrecioEditableEnCotizacion(fam)
+                                        ? conPasaporte
+                                          ? 'Menores de 55 · Precio editable · Incluye pasaporte'
+                                          : 'Menores de 55 · Precio editable · Solo visa'
+                                        : 'Adultos 55+ · Pasaporte incluido si no tiene'}
                                     </span>
                                   )}
                                 </div>
@@ -3033,10 +3198,27 @@ export default function DetalleProspecto({
                               >
                                 {CATALOGO_SERVICIOS_ACF.map((cat) => (
                                   <option key={cat.nombre} value={cat.nombre}>
-                                    {cat.nombre} ({formatearMonedaUSD(cat.precio)})
+                                    {cat.nombre}
                                   </option>
                                 ))}
                               </select>
+                            )}
+
+                            {puedeEditarPrecio && (
+                              <label className="flex items-center gap-2 pt-1 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={conPasaporte}
+                                  onChange={(e) =>
+                                    setIncluirPasaportePorSol((prev) => ({
+                                      ...prev,
+                                      [fam.id]: e.target.checked,
+                                    }))
+                                  }
+                                  className="w-3.5 h-3.5 accent-[#00006a] shrink-0"
+                                />
+                                <span>Incluir pasaporte si aún no tiene</span>
+                              </label>
                             )}
                           </div>
                         );
@@ -3141,7 +3323,7 @@ export default function DetalleProspecto({
                 </div>
 
                 <p className="text-xs text-slate-600 bg-white/80 border border-slate-200 rounded-xl px-3 py-2.5">
-                  Adultos 55+: $2,200 USD por persona (pasaporte incluido si no tiene). Menores de 55: tarifa personalizada. Liquidación: una semana antes de la cita consular.
+                  Adultos 55+: $2,200 USD por persona (pasaporte incluido si no tiene). Menores de 55: precio editable con opción de pasaporte. Liquidación: una semana antes de la cita consular.
                 </p>
               </div>
             </div>
