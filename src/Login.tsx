@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { supabase } from './supabase';
 
 // Claves de acceso por rol
-const CODIGO_VENDEDOR = 'ACF2026';
-const CODIGO_ADMIN = 'ACFADMIN2026';
+const CODIGO_VENDEDOR = 'ACF-V26#K9M4X';
+const CODIGO_ADMIN = 'ACF-ADM#8Q3R9Z';
 
 function traducirErrorAuth(mensaje: string): string {
   const texto = mensaje.toLowerCase();

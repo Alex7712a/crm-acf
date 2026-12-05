@@ -6,6 +6,9 @@ import HistorialExcel from './HistorialExcel';
 import DashboardIndicadores from './DashboardIndicadores';
 import type { ProspectoCRM } from './tiposCRM';
 
+const CLAVE_VENDEDOR = 'ACF-V26#K9M4X';
+const CLAVE_ADMIN = 'ACF-ADM#8Q3R9Z';
+
 interface DashboardProps {
   session: any;
   userRole?: string | null;
@@ -23,6 +26,14 @@ interface PerfilUsuario {
 
 type Vista = 'kanban' | 'agenda' | 'indicadores' | 'excel';
 
+function obtenerIniciales(nombre: string): string {
+  const limpio = nombre.trim();
+  if (!limpio) return 'AC';
+  const partes = limpio.split(/\s+/);
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return `${partes[0][0] || ''}${partes[1][0] || ''}`.toUpperCase();
+}
+
 function Dashboard({ session, userRole }: DashboardProps) {
   const [vistaActiva, setVistaActiva] = useState<Vista>('kanban');
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
@@ -30,6 +41,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const [prospectoDesdeAgenda, setProspectoDesdeAgenda] = useState<ProspectoCRM | null>(null);
 
   const [isAjustesOpen, setIsAjustesOpen] = useState(false);
+  const [mostrarClaves, setMostrarClaves] = useState(false);
   const [usuarios, setUsuarios] = useState<PerfilUsuario[]>([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
@@ -74,6 +86,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
   }, [session?.user?.id, session?.user?.email, session?.user?.user_metadata]);
 
   const nombreMostrar = nombreUsuario || session?.user?.email || 'Usuario ACF';
+  const inicialesUsuario = obtenerIniciales(nombreMostrar);
 
   const handleLogout = async () => {
     setMenuMovilAbierto(false);
@@ -103,6 +116,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
   const abrirAjustes = () => {
     setMenuMovilAbierto(false);
+    setMostrarClaves(false);
     setIsAjustesOpen(true);
     void cargarUsuarios();
   };
@@ -208,38 +222,42 @@ function Dashboard({ session, userRole }: DashboardProps) {
   const vistaActualObj = itemsNavegacion.find((item) => item.id === vistaActiva);
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex flex-col overflow-x-hidden">
-      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#000060] via-[#00006a] to-[#000060] text-white shadow-md border-b border-white/10">
-        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Izquierda: Logo oficial ACF + Marca */}
+    <div className="min-h-screen bg-[#f4f7fb] flex flex-col overflow-x-hidden">
+      <header className="sticky top-0 z-40 bg-gradient-to-r from-[#000054] via-[#00006a] to-[#020878] text-white shadow-lg">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3">
+          {/* Izquierda: Logo oficial ACF destacado + Marca */}
           <button
             type="button"
             onClick={() => cambiarVista('kanban')}
-            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group cursor-pointer shrink-0"
+            className="flex items-center gap-3 min-w-0 text-left group cursor-pointer shrink-0"
           >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-white rounded-full overflow-hidden border-2 border-white ring-2 ring-white/25 shadow-md shrink-0 flex items-center justify-center p-0.5 transition-transform duration-200 group-hover:scale-105">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 bg-white rounded-full overflow-hidden border-2 border-white ring-2 ring-white/25 shadow-md shrink-0 flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
               <img
                 src="/LOGO_ACF1.jpg"
                 alt="Logo Amor Cruzando Fronteras"
-                className="w-full h-full object-contain rounded-full"
+                className="w-full h-full object-cover scale-110"
               />
             </div>
             <div className="leading-tight min-w-0">
-              <h1 className="text-base sm:text-lg font-black tracking-wide flex items-center gap-1">
-                <span>CRM</span>
-                <span className="text-[#fa0101]">ACF</span>
-              </h1>
-              <p className="text-[11px] text-blue-200/85 hidden sm:block truncate">
+              <div className="flex items-center gap-1.5">
+                <span className="text-base sm:text-lg font-black tracking-tight text-white">
+                  CRM
+                </span>
+                <span className="bg-[#fa0101] text-white text-[11px] sm:text-xs font-black tracking-wider px-2 py-0.5 rounded-md shadow-xs">
+                  ACF
+                </span>
+              </div>
+              <p className="text-[11px] text-blue-200/90 font-medium hidden sm:block truncate mt-0.5">
                 Amor Cruzando Fronteras
               </p>
-              <p className="text-[11px] text-blue-200 sm:hidden truncate">
+              <p className="text-[11px] text-blue-200 font-medium sm:hidden truncate mt-0.5">
                 {vistaActualObj?.label}
               </p>
             </div>
           </button>
 
           {/* Centro: Navegación Laptop y Desktop */}
-          <nav className="hidden lg:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10">
+          <nav className="hidden lg:flex items-center gap-1 bg-white/[0.09] backdrop-blur-xs p-1 rounded-2xl border border-white/15">
             {itemsNavegacion.map((item) => {
               const activo = vistaActiva === item.id;
               return (
@@ -247,10 +265,10 @@ function Dashboard({ session, userRole }: DashboardProps) {
                   key={item.id}
                   type="button"
                   onClick={() => cambiarVista(item.id)}
-                  className={`flex items-center gap-1.5 xl:gap-2 px-2.5 xl:px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center gap-1.5 xl:gap-2 px-3 xl:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     activo
                       ? item.activeClass
-                      : 'text-blue-100 hover:text-white hover:bg-white/10'
+                      : 'text-blue-100/90 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {item.icon}
@@ -268,7 +286,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 type="button"
                 onClick={abrirAjustes}
                 title="Equipo y Ajustes"
-                className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-2.5 xl:px-3 py-2 rounded-lg text-xs font-bold border border-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-xl text-xs font-bold border border-white/15 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path
@@ -284,25 +302,30 @@ function Dashboard({ session, userRole }: DashboardProps) {
             )}
 
             <div
-              className="flex flex-col text-right border-l border-white/15 pl-2.5 xl:pl-3"
+              className="flex items-center gap-2.5 bg-white/[0.08] border border-white/15 rounded-xl px-2.5 py-1.5"
               title={session?.user?.email || ''}
             >
-              <span className="text-xs font-bold text-white max-w-[135px] xl:max-w-[190px] truncate">
-                {nombreMostrar}
+              <span className="w-8 h-8 rounded-lg bg-white/15 border border-white/20 text-white text-xs font-black flex items-center justify-center shrink-0">
+                {inicialesUsuario}
               </span>
-              <span
-                className={`text-[10px] font-bold mt-0.5 px-2.5 py-0.5 rounded-full inline-block w-max self-end ${
-                  userRole === 'admin' ? 'bg-[#fa0101] text-white' : 'bg-white/20 text-white'
-                }`}
-              >
-                {userRole === 'admin' ? 'Administrador' : 'Vendedor'}
-              </span>
+              <div className="flex flex-col text-left leading-tight">
+                <span className="text-xs font-bold text-white max-w-[130px] xl:max-w-[175px] truncate">
+                  {nombreMostrar}
+                </span>
+                <span
+                  className={`text-[10px] font-bold mt-0.5 ${
+                    userRole === 'admin' ? 'text-red-300' : 'text-blue-200'
+                  }`}
+                >
+                  {userRole === 'admin' ? 'Administrador' : 'Vendedor'}
+                </span>
+              </div>
             </div>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-3 xl:px-3.5 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-colors shadow-sm cursor-pointer whitespace-nowrap"
             >
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <path
@@ -322,7 +345,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
                 type="button"
                 onClick={abrirAjustes}
                 aria-label="Equipo y Ajustes"
-                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path
@@ -340,7 +363,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
               onClick={() => setMenuMovilAbierto((prev) => !prev)}
               aria-label="Abrir menú de navegación"
               aria-expanded={menuMovilAbierto}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer"
             >
               {menuMovilAbierto ? (
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
@@ -355,15 +378,23 @@ function Dashboard({ session, userRole }: DashboardProps) {
           </div>
         </div>
 
+        {/* Línea de acento inferior de marca */}
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#fa0101] via-blue-400/50 to-[#fa0101]" />
+
         {/* Menú desplegable móvil */}
         {menuMovilAbierto && (
-          <div className="lg:hidden bg-[#000055] border-t border-white/10 px-3.5 sm:px-6 pt-3 pb-4 shadow-xl space-y-3">
+          <div className="lg:hidden bg-[#000055] border-t border-white/10 px-4 sm:px-6 pt-3 pb-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2 bg-white/10 rounded-xl px-3.5 py-2.5 border border-white/10">
-              <div className="min-w-0">
-                <p className="text-sm font-black text-white truncate">{nombreMostrar}</p>
-                {nombreMostrar !== session?.user?.email && (
-                  <p className="text-[11px] text-blue-200/80 truncate">{session?.user?.email}</p>
-                )}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-lg bg-white/15 text-white text-xs font-black flex items-center justify-center shrink-0">
+                  {inicialesUsuario}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-black text-white truncate">{nombreMostrar}</p>
+                  {nombreMostrar !== session?.user?.email && (
+                    <p className="text-[11px] text-blue-200/80 truncate">{session?.user?.email}</p>
+                  )}
+                </div>
               </div>
               <span
                 className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
@@ -421,7 +452,7 @@ function Dashboard({ session, userRole }: DashboardProps) {
       {menuMovilAbierto && (
         <div
           onClick={() => setMenuMovilAbierto(false)}
-          className="fixed inset-0 top-16 bg-slate-900/40 z-30 lg:hidden"
+          className="fixed inset-0 top-[75px] bg-slate-900/40 z-30 lg:hidden"
         />
       )}
 
@@ -474,37 +505,49 @@ function Dashboard({ session, userRole }: DashboardProps) {
 
             <div className="p-4 sm:p-6 space-y-6 max-h-[75vh] overflow-y-auto">
               <div>
-                <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider mb-3">
-                  Claves de Registro para Nuevo Personal
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-xl p-3 flex justify-between items-center">
-                    <div>
-                      <p className="text-xs font-bold text-[#00006a]">Perfil Vendedor</p>
-                      <p className="text-base font-black text-[#00006a] tracking-widest">ACF2026</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copiarCodigo('ACF2026')}
-                      className="bg-white text-[#00006a] border border-[#00006a]/25 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#00006a]/10 cursor-pointer"
-                    >
-                      {codigoCopiado === 'ACF2026' ? '✓ Copiado' : 'Copiar'}
-                    </button>
-                  </div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider">
+                    Claves de Registro para Nuevo Personal
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setMostrarClaves((prev) => !prev)}
+                    className="text-xs font-bold text-[#00006a] hover:underline cursor-pointer"
+                  >
+                    {mostrarClaves ? 'Ocultar claves' : 'Mostrar claves'}
+                  </button>
+                </div>
 
-                  <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex justify-between items-center">
-                    <div>
-                      <p className="text-xs font-bold text-red-900">Perfil Administrador</p>
-                      <p className="text-base font-black text-[#fa0101] tracking-widest">
-                        ACFADMIN2026
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-[#00006a]/[0.04] border border-[#00006a]/20 rounded-xl p-3.5 flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#00006a]">Perfil Vendedor</p>
+                      <p className="text-sm font-black font-mono text-[#00006a] tracking-wider mt-0.5 truncate">
+                        {mostrarClaves ? CLAVE_VENDEDOR : '•••••••••••••'}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => copiarCodigo('ACFADMIN2026')}
-                      className="bg-white text-[#fa0101] border border-red-200 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-100 cursor-pointer"
+                      onClick={() => copiarCodigo(CLAVE_VENDEDOR)}
+                      className="bg-white text-[#00006a] border border-[#00006a]/25 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-[#00006a]/10 cursor-pointer shrink-0"
                     >
-                      {codigoCopiado === 'ACFADMIN2026' ? '✓ Copiado' : 'Copiar'}
+                      {codigoCopiado === CLAVE_VENDEDOR ? '✓ Copiado' : 'Copiar'}
+                    </button>
+                  </div>
+
+                  <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 flex justify-between items-center gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-red-900">Perfil Administrador</p>
+                      <p className="text-sm font-black font-mono text-[#fa0101] tracking-wider mt-0.5 truncate">
+                        {mostrarClaves ? CLAVE_ADMIN : '••••••••••••••'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copiarCodigo(CLAVE_ADMIN)}
+                      className="bg-white text-[#fa0101] border border-red-200 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-100 cursor-pointer shrink-0"
+                    >
+                      {codigoCopiado === CLAVE_ADMIN ? '✓ Copiado' : 'Copiar'}
                     </button>
                   </div>
                 </div>

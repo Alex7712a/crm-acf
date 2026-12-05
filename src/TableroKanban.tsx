@@ -523,7 +523,6 @@ export default function TableroKanban({
       return;
     }
 
-    // Si un admin intenta sacar de "Venta concretada" a un cliente que ya tiene dinero registrado
     if (
       etapaActual === 'Primer_Pago' &&
       nuevaEtapaId !== 'Primer_Pago' &&
@@ -563,7 +562,6 @@ export default function TableroKanban({
     setActualizandoEtapaId(prospectoObj.id);
     setMensajeSistema(null);
 
-    // Actualización optimista inmediata para que se sienta fluido
     setProspectos((prev) =>
       prev.map((item) =>
         item.id === prospectoObj.id
@@ -863,58 +861,110 @@ export default function TableroKanban({
     );
   }
 
+  const fechaHoyTexto = (() => {
+    const raw = new Date().toLocaleDateString('es-MX', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  })();
+
   return (
-    <div className="px-3.5 py-4 sm:px-6 sm:py-6 pb-10 flex flex-col min-h-full bg-[#f8fafc] max-w-7xl 2xl:max-w-[1440px] mx-auto w-full space-y-4 sm:space-y-5">
-      {/* Encabezado con Saludo Dinámico + Controles */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="space-y-0.5 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#00006a]/10 text-[#00006a] shrink-0">
-              {franja === 'noche' ? (
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
-                  />
-                </svg>
-              ) : (
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="4" />
-                  <path
-                    strokeLinecap="round"
-                    d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
-                  />
-                </svg>
-              )}
-            </span>
-            <h2 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight truncate">
+    <div className="px-4 py-4 sm:px-6 sm:py-5 lg:px-8 pb-10 flex flex-col min-h-full bg-[#f4f7fb] max-w-[1440px] mx-auto w-full space-y-4">
+      {/* Encabezado ejecutivo con saludo dinámico + controles */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 border-l-4 border-l-[#00006a] shadow-xs px-4 py-4 sm:px-6 sm:py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div
+            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center shrink-0 border shadow-2xs ${
+              franja === 'noche'
+                ? 'bg-[#00006a]/10 text-[#00006a] border-[#00006a]/15'
+                : 'bg-amber-50 text-amber-600 border-amber-200/80'
+            }`}
+          >
+            {franja === 'noche' ? (
+              <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
+                />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  strokeLinecap="round"
+                  d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
+                />
+              </svg>
+            )}
+          </div>
+
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {fechaHoyTexto}
+            </p>
+            <h2 className="text-xl sm:text-2xl font-black text-[#00006a] tracking-tight leading-tight truncate">
               {saludo}
             </h2>
+            <p className="text-xs sm:text-sm text-slate-600 font-medium leading-snug">
+              {mensajeOperativo}
+            </p>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 font-medium">{mensajeOperativo}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 shadow-2xs flex-1 sm:flex-none justify-between">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-3 sm:inline-flex bg-slate-100 border border-slate-200/90 rounded-xl p-1">
             {(
               [
-                { id: 'tarjetas', label: 'Tarjetas' },
-                { id: 'seguimiento', label: 'Seguimiento' },
-                { id: 'tabla', label: 'Tabla' },
+                {
+                  id: 'tarjetas',
+                  label: 'Tarjetas',
+                  icon: (
+                    <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <rect x="3" y="4" width="7" height="7" rx="1.5" />
+                      <rect x="14" y="4" width="7" height="7" rx="1.5" />
+                      <rect x="3" y="14" width="7" height="6" rx="1.5" />
+                      <rect x="14" y="14" width="7" height="6" rx="1.5" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'seguimiento',
+                  label: 'Seguimiento',
+                  icon: (
+                    <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <rect x="3" y="4" width="5" height="16" rx="1.2" />
+                      <rect x="10" y="4" width="5" height="11" rx="1.2" />
+                      <rect x="17" y="4" width="4" height="14" rx="1.2" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'tabla',
+                  label: 'Tabla',
+                  icon: (
+                    <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                    </svg>
+                  ),
+                },
               ] as const
             ).map((vista) => (
               <button
                 key={vista.id}
                 type="button"
                 onClick={() => setModoVisual(vista.id)}
-                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   modoVisual === vista.id
-                    ? 'bg-[#00006a] text-white shadow-2xs'
+                    ? 'bg-[#00006a] text-white shadow-xs'
                     : 'text-slate-600 hover:text-[#00006a]'
                 }`}
               >
-                {vista.label}
+                {vista.icon}
+                <span>{vista.label}</span>
               </button>
             ))}
           </div>
@@ -922,9 +972,12 @@ export default function TableroKanban({
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 bg-[#fa0101] hover:bg-red-700 text-white px-4 py-2.5 rounded-xl text-xs font-black shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap"
           >
-            <span>+ Nuevo prospecto</span>
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+            </svg>
+            <span>Nuevo prospecto</span>
           </button>
         </div>
       </div>
@@ -1299,7 +1352,7 @@ export default function TableroKanban({
                 <p className="text-xs text-slate-500">
                   {hayFiltrosActivos
                     ? 'Prueba limpiar los filtros activos para volver a ver tu cartera completa.'
-                    : 'Presiona "+ Nuevo prospecto" para capturar el primer contacto.'}
+                    : 'Presiona "Nuevo prospecto" para capturar el primer contacto.'}
                 </p>
               </div>
               {hayFiltrosActivos ? (
